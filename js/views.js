@@ -292,13 +292,37 @@ async function saveSettings() {
   const btn = SET && SET.wrap.querySelector('[data-s="save"]'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
     if (!cfgEq(DRAFT.cfg, S.cfg)) await R.saveSettingsRow(DRAFT.cfg);
-    if (name !== S.me.name) { const r = await sb.auth.updateUser({ data: { full_name: name } }); if (r.error) throw r.error; S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, full_name: name }; R.applyProfile(); }
+    if (name !== S.me.name) await R.saveAccountProfile({ name }); // the account's name, shared with Daylight and Shelf
   } catch (e) { fail(e, 'Couldn’t save settings'); syncBar(); return false; }
   S.cfg = { ...DRAFT.cfg }; R.saveLocal(); R.applyTheme();
   DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
   R.renderSide(); if (SET) drawSettings();
   toast('Settings saved'); return true;
 }
+// The account's email (one for Recall, Daylight and Shelf). Supabase emails a link to confirm the change; once it's
+// opened the new address shows in all three apps right away.
+function emailDialog() {
+  openDialog({ title: 'Change email', body: `<p>You sign in to Recall, Daylight and Shelf with this address. We’ll email a link to confirm it; nothing changes until you open it.</p>
+    <label class="field-l" for="ne1">New email</label><input id="ne1" class="inp" type="email" autocomplete="email" placeholder="${esc(S.me.email)}"><div class="err" id="ne-err" role="alert"></div>`,
+    foot: '<button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-ok disabled>Send link</button>',
+    onMount: (d, close) => {
+      const a = d.querySelector('#ne1'), ok = d.querySelector('[data-ok]'), err = d.querySelector('#ne-err');
+      const val = () => a.value.trim().toLowerCase();
+      const chk = () => { ok.disabled = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val()) || val() === String(S.me.email || '').toLowerCase(); err.textContent = ''; };
+      a.oninput = chk; setTimeout(() => a.focus(), 30);
+      ok.onclick = async () => {
+        ok.disabled = true;
+        try { const { error } = await sb.auth.updateUser({ email: val() }, { emailRedirectTo: location.origin + location.pathname }); if (error) throw error; close(); toast(`Check ${val()} for a link to confirm the change`); }
+        catch (e) { err.textContent = errMsg(e); chk(); }
+      };
+    } });
+}
+// A profile change from Daylight or Shelf while Settings is open: an untouched name field follows it
+document.addEventListener('recall:profile', (e) => {
+  if (!SET) return;
+  if (DRAFT && DRAFT.name === (e.detail && e.detail.previousName)) DRAFT.name = S.me.name;
+  if (SET.sec === 'general') drawSettings(); else syncBar();
+});
 async function loadConnections() {
   CONN.loading = true; CONN.err = '';
   try { CONN.grants = await q(sb.from('recall_mcp_grants').select('client_id,client_name,can_read,can_write,can_delete,granted_at,revoked_at,last_used_at').order('granted_at', { ascending: false })); CONN.loaded = true; }
@@ -310,7 +334,8 @@ const SEC_HTML = {
   general: () => `<h2>General</h2><p class="lede">Your profile. One account for Recall, Daylight and Shelf.</p>
     <div class="set-group"><div class="identity">${R.meAv('s56')}<div class="k"><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></div>
       <div class="pic-acts"><button class="btn sm" data-s="avatar">${S.me.avatarUrl ? 'Change photo' : 'Upload photo'}</button>${S.me.avatarUrl ? '<button class="btn sm ghost" data-s="avatar-remove">Remove</button>' : ''}</div></div>
-      <div class="set-row"><div class="k"><b>Display name</b><span>Changes show up in Recall, Daylight and Shelf</span></div><input class="inp inline" data-cfg="name" value="${esc(DRAFT.name)}" maxlength="60" aria-label="Display name"></div></div>
+      <div class="set-row"><div class="k"><b>Display name</b><span>Changes show up in Recall, Daylight and Shelf</span></div><input class="inp inline" data-cfg="name" value="${esc(DRAFT.name)}" maxlength="60" aria-label="Display name"></div>
+      <div class="set-row"><div class="k"><b>Email</b><span>${esc(S.me.email)} · the same in Daylight and Shelf</span></div><button class="btn sm" data-s="email">Change email</button></div></div>
     <div class="set-group"><div class="set-group-title">Session</div>
       <div class="set-row"><div class="k"><b>Sign out</b><span>Signs you out of Recall on this device</span></div><button class="btn sm" data-s="signout">${ic('signout', 'sm')}Log out</button></div></div>`,
   appearance: () => `<h2>Appearance</h2><p class="lede">How Recall looks. Theme changes apply right away.</p>
@@ -366,6 +391,7 @@ async function settingsAct(a, b) {
   if (a === 'discard') return discard();
   if (a === 'avatar') { const [f] = await R.pickFile('image/*'); if (f) { await R.setAvatar(f); drawSettings(); } return; }
   if (a === 'avatar-remove') { await R.removeAvatar(); return drawSettings(); }
+  if (a === 'email') return emailDialog();
   if (a === 'signout') return R.signOut();
   if (a === 'copy-mcp') { try { await navigator.clipboard.writeText(MCP_URL()); toast('Recall MCP address copied'); } catch (x) { toast(MCP_URL()); } return; }
   if (a === 'disconnect') {
