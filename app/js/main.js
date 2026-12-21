@@ -342,7 +342,7 @@ function showAuth(mode = 'in', note = '') {
     err.textContent = ''; busy(true);
     try {
       if (!(await providerOn('google'))) { busy(false); err.textContent = 'Google sign-in isn’t turned on yet. Use your email and password for now.'; return; }
-      try { sessionStorage.setItem(OAUTH_PENDING, String(Date.now())); sessionStorage.setItem('recall.after', curPath()); } catch (e) {}
+      try { sessionStorage.setItem(OAUTH_PENDING, String(Date.now())); sessionStorage.setItem('recall.after', curPath() + location.search); } catch (e) {}
       await q(sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: appUrl() } }));
       setTimeout(() => { if (gb.isConnected) busy(false); }, 6000);
     } catch (e) { busy(false); err.textContent = 'We couldn’t start Google sign-in. Please try again.'; }
@@ -403,7 +403,7 @@ async function enterApp(user) {
   S.me = { id: user.id, email: user.email || '', name: '' }; S.meta = user.user_metadata || {}; R.applyProfile();
   if (!recovering()) { showBoot(); hideAuth(true); }
   const after = sessionStorage.getItem('recall.after'); if (after != null) { sessionStorage.removeItem('recall.after'); }
-  if (location.search && !/[?&](source|set|test|event)=/.test(location.search)) history.replaceState(null, '', location.pathname);
+  if (location.search && !/[?&](source|set|test|event|session|class|topic)=/.test(location.search)) history.replaceState(null, '', location.pathname);
   if (after) history.replaceState(null, '', BASE + after);
   try { await Promise.all([R.loadAll(), R.loadTests()]); }
   catch (e) {

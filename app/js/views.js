@@ -33,13 +33,35 @@ function testRow(t) {
     <span class="tmain"><b class="ell" title="${esc(t.title)}">${esc(t.title)}</b><span class="ell">${esc(when)}${t.all_day ? '' : ' · ' + R.fmtTime(t.starts_at)}${s ? ` · ${esc(s.title)}` : ''}${sess.length ? ` · ${sess.length} study ${sess.length === 1 ? 'session' : 'sessions'}` : ''}</span></span>
     <button class="btn sm ${s ? '' : 'primary'}" data-study="${esc(t.uid)}">${ic('sparkle', 'sm')}${s ? 'Study' : 'Study with Recall'}</button></div>`;
 }
-function studyTest(uid) {
+function studyTest(uid, opts) {
   const t = S.tests.find((x) => x.uid === uid); if (!t) return;
   const s = testSet(t);
-  if (s) return R.go(s.status === 'approved' ? `sets/${s.id}` : `sets/${s.id}/edit`);
-  R.go(`create?test=${encodeURIComponent(uid)}`);
+  if (s) return R.go(s.status === 'approved' ? `sets/${s.id}` : `sets/${s.id}/edit`, opts);
+  R.go(`create?test=${encodeURIComponent(uid)}`, opts);
 }
 R.studyTest = studyTest;
+// Deep link from Daylight's event popover: study?test=<uid> opens or starts the set for that test,
+// study?session=<uid> opens the set behind a study session Recall put on the calendar.
+R.addRoute(/^study$/, 'study', async (c) => {
+  c.innerHTML = '<div class="loading-row tall"><span class="spin"></span></div>';
+  const p = new URLSearchParams(location.search), test = p.get('test'), sess = p.get('session');
+  try {
+    if (sess) {
+      const r = await q(sb.from('recall_study_sessions').select('set_id,daylight_test_uid').eq('daylight_event_uid', sess).limit(1));
+      if (r[0] && r[0].set_id && R.setById(r[0].set_id)) return R.go(`sets/${r[0].set_id}`, { replace: true });
+      if (r[0] && r[0].daylight_test_uid) return R.go(`study?test=${encodeURIComponent(r[0].daylight_test_uid)}`, { replace: true });
+    }
+    if (test) {
+      if (!S.tests.some((x) => x.uid === test)) {
+        const more = await q(sb.rpc('recall_daylight_tests', { p_days: 180 }));
+        const hit = (more || []).find((x) => x.uid === test); if (hit) S.tests.push(hit);
+      }
+      if (S.tests.some((x) => x.uid === test)) return studyTest(test, { replace: true });
+    }
+  } catch (e) { console.warn('study link', e); }
+  if (R.route.name !== 'study') return;
+  c.innerHTML = R.pageHead('Study') + `<div class="dcard empty-card">${emptyHtml('cal', 'That event isn’t a test Recall can see', 'Recall looks for tests and quizzes on your Hungary Creek MS calendar in Daylight. You can still make a set for it.', '<button class="btn primary" data-go="create">New set</button>')}</div>`;
+});
 
 // ---------- Dashboard ----------
 function greet() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
