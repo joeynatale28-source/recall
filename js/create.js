@@ -129,8 +129,8 @@ function drawCreate(c = $('#content')) {
       ${F.cls === '__custom' ? `<input class="inp" id="cr-custom" placeholder="Class name" value="${esc(F.custom)}" maxlength="60" style="margin-top:10px;max-width:360px">` : ''}
     </section>
     <section class="cstep"><div class="cstep-h"><span class="n">2</span><h2>Unit or topic</h2></div>
-      <input class="inp" id="cr-unit" placeholder="For example: Unit 4, Chemical Reactions" value="${esc(F.unit)}" maxlength="120" style="max-width:520px">
-      ${tests.length ? `<label class="field-l" for="cr-test" style="margin-top:12px">For a test on your calendar (optional)</label><select class="inp sel" id="cr-test" style="max-width:520px"><option value="">None</option>${tests.map((t) => `<option value="${esc(t.uid)}" ${F.test === t.uid ? 'selected' : ''}>${esc(t.title)} · ${esc(R.fmtDay(t.starts_at))}</option>`).join('')}</select>` : ''}
+      <input class="inp" id="cr-unit" placeholder="For example: Unit 4, Chemical Reactions" value="${esc(F.unit)}" maxlength="120">
+      ${tests.length ? `<label class="field-l" for="cr-test">For a test on your calendar (optional)</label><select class="inp sel" id="cr-test"><option value="">None</option>${tests.map((t) => `<option value="${esc(t.uid)}" ${F.test === t.uid ? 'selected' : ''}>${esc(t.title)} · ${esc(R.fmtDay(t.starts_at))}</option>`).join('')}</select>` : ''}
     </section>
     <section class="cstep"><div class="cstep-h"><span class="n">3</span><h2>Where the questions come from</h2></div>
       <div class="src-grid" role="radiogroup">${srcBtn('shelf', 'Shelf folder', 'drive', 'Notes and handouts in School')}${srcBtn('paste', 'Paste or upload', 'paste', 'Text, PDF, Word or photos')}${srcBtn('topic', 'Just a topic', 'bulb', 'AI writes from the topic')}${srcBtn('manual', 'Write my own', 'pencil', 'Start empty, add questions')}</div>
@@ -387,7 +387,7 @@ async function more(btn) {
     const out = await R.ai({ action: 'generate', count: 5, ...aiBrief(), avoid: E.qs.map((y) => y.prompt) });
     const qs = (out.questions || []).map(clean).filter(Boolean); if (!qs.length) throw new Error('No usable questions came back. Try again.');
     const rows = await q(sb.from('recall_questions').insert(qs.map((x, i) => ({ ...x, set_id: E.set.id, position: E.qs.length + i }))).select());
-    E.qs.push(...rows); S.qcount[E.set.id] = (S.qcount[E.set.id] || 0) + rows.length; await touchSet(); drawEdit(); toast(`Added ${rows.length} questions at the end`);
+    E.qs.push(...rows); S.qcount[E.set.id] = (S.qcount[E.set.id] || 0) + rows.length; await touchSet(); drawEdit(); toast(`Added ${R.pl(rows.length, 'question')} at the end`);
   } catch (e) { fail(e, 'Couldn’t write more'); btn.disabled = false; btn.innerHTML = `${ic('sparkle', 'sm')}Write 5 more with AI`; }
 }
 })();

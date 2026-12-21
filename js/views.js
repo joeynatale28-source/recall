@@ -75,7 +75,7 @@ R.addRoute(/^$/, 'dashboard', (c) => {
       <div class="dcard-f"><button class="btn ${S.due ? 'primary' : ''}" data-go="review" ${S.due ? '' : ''}>${ic('review', 'sm')}${S.due ? 'Start review' : 'Open Review'}</button></div>`, '', 'c-review');
   const streak = card('Streak', `<div class="big-num"><b>${st}</b><span>${st === 1 ? 'day' : 'days'} in a row</span>${ic('flame', 'flame' + (st ? ' on' : ''))}</div>
       <div class="week">${wk.map((d) => `<span class="wd ${d.n ? 'on' : ''} ${R.daysUntil(d.d) === 0 ? 'today' : ''}" title="${esc(d.d.toLocaleDateString([], { weekday: 'long' }))}: ${d.n} ${d.n === 1 ? 'session' : 'sessions'}"><i></i><span>${d.d.toLocaleDateString([], { weekday: 'narrow' })}</span></span>`).join('')}</div>
-      <p class="dsub">${S.attempts.filter((a) => a.finished_at).length} practice sessions in total</p>`, '', 'c-streak');
+      <p class="dsub">${R.pl(S.attempts.filter((a) => a.finished_at).length, 'practice session')} in total</p>`, '', 'c-streak');
   const tests = S.tests.filter((t) => R.daysUntil(t.starts_at) >= 0).slice(0, 4);
   const upcoming = card('Upcoming tests', tests.length ? `<div class="tlist">${tests.map(testRow).join('')}</div>` : `<p class="dempty">${ic('cal', 'sm')}<span>No tests or quizzes on your Hungary Creek MS calendar in the next 30 days.</span></p>`,
     `<a class="btn sm ghost" href="${DAYLIGHT}" target="_blank" rel="noopener">Daylight${ic('ext', 'xs')}</a>`, 'c-tests');
@@ -117,18 +117,24 @@ R.addRoute(/^sets$/, 'sets', (c) => {
     const list = S.sets.filter((s) => (LIST.cls === 'all' || s.class_name === LIST.cls) && (!LIST.q || (s.title + ' ' + s.unit + ' ' + s.class_name).toLowerCase().includes(LIST.q.toLowerCase())));
     const drafts = list.filter((s) => s.status !== 'approved'), ready = list.filter((s) => s.status === 'approved');
     $('#sets-body').innerHTML = !S.sets.length ? `<div class="dcard empty-card">${emptyHtml('sets', 'No study sets yet', 'Make one from your class notes in Shelf, from pasted notes, or from just a topic.', '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + 'New set</button>')}</div>`
-      : !list.length ? `<p class="dempty">${ic('info', 'sm')}<span>No sets match.</span></p>`
+      : !list.length ? `<div class="no-res">${ic('info', 'sm')}<span>No sets match${LIST.q ? ` “${esc(LIST.q)}”` : ''}${LIST.cls !== 'all' ? ` in ${esc(LIST.cls)}` : ''}. 0 of ${R.pl(S.sets.length, 'set')}.</span><button class="btn sm ghost" data-clear-filter>Clear search</button></div>`
       : `${drafts.length ? `<div class="sec-h">Waiting for your review · ${drafts.length}</div><div class="set-grid">${drafts.map(setCard).join('')}</div>` : ''}
          ${ready.length ? `<div class="sec-h">Ready to practice · ${ready.length}</div><div class="set-grid">${ready.map(setCard).join('')}</div>` : ''}`;
   };
   c.innerHTML = `${R.pageHead('My Sets', `${S.sets.length} ${S.sets.length === 1 ? 'set' : 'sets'}`, '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>')}
     ${S.sets.length ? `<div class="filters"><div class="chips">${['all', ...classes].map((k) => `<button class="chip ${LIST.cls === k ? 'on' : ''}" data-cls="${esc(k)}">${k === 'all' ? 'All classes' : R.classDot(k) + esc(k)}</button>`).join('')}</div>
-      <label class="search-in">${ic('quiz', 'sm')}<input id="sets-q" placeholder="Search sets" value="${esc(LIST.q)}" autocomplete="off"></label></div>` : ''}
+      <label class="search-in">${ic('quiz', 'sm')}<input id="sets-q" type="search" placeholder="Search sets" aria-label="Search sets" value="${esc(LIST.q)}" autocomplete="off"><button type="button" class="search-x" data-search-x aria-label="Clear search" title="Clear search" ${LIST.q ? '' : 'hidden'}>${ic('x', 'xs')}</button></label></div>` : ''}
     <div id="sets-body"></div>`;
   c.querySelector('.search-in svg') && (c.querySelector('.search-in svg').outerHTML = `<svg class="svg sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg>`);
   draw();
-  c.onclick = (e) => { const b = e.target.closest('[data-cls]'); if (b) { LIST.cls = b.dataset.cls; $$('.chip', c).forEach((x) => x.classList.toggle('on', x === b)); draw(); } };
-  const qi = $('#sets-q'); if (qi) qi.oninput = () => { LIST.q = qi.value; draw(); };
+  const qi = $('#sets-q'), qx = c.querySelector('[data-search-x]');
+  const setQ = (v) => { LIST.q = v; if (qi) qi.value = v; if (qx) qx.hidden = !v; draw(); };
+  c.onclick = (e) => {
+    const b = e.target.closest('[data-cls]'); if (b) { LIST.cls = b.dataset.cls; $$('.chip', c).forEach((x) => x.classList.toggle('on', x === b)); return draw(); }
+    if (e.target.closest('[data-search-x]')) { e.preventDefault(); setQ(''); return qi && qi.focus(); }
+    if (e.target.closest('[data-clear-filter]')) { LIST.cls = 'all'; $$('.chip', c).forEach((x) => x.classList.toggle('on', x.dataset.cls === 'all')); return setQ(''); }
+  };
+  if (qi) { qi.oninput = () => setQ(qi.value); qi.onkeydown = (e) => { if (e.key === 'Escape' && qi.value) { e.preventDefault(); setQ(''); } }; }
 });
 
 // ---------- One set ----------
@@ -137,11 +143,15 @@ R.addRoute(/^sets\/([0-9a-f-]{36})$/, 'set', async (c, id) => {
   if (!s) { c.innerHTML = R.pageHead('Set not found') + emptyHtml('info', 'This set isn’t here', 'It may have been deleted.', '<button class="btn" data-go="sets">My Sets</button>'); return; }
   if (s.status !== 'approved') return R.go(`sets/${id}/edit`, { replace: true });
   let qs = R.cache && R.cache[id];
+  const qsHtml = () => {
+    const topics = new Set((qs || []).map((x) => x.topic || 'General'));
+    return `<div class="dcard-h"><h2>Questions</h2>${qs ? `<span class="dsub">${R.pl(topics.size, 'topic')}</span>` : ''}</div>
+      ${qs ? `<ol class="qlist">${qs.map((x) => `<li><span class="qtype">${R.typeLabel(x.type)}${x.topic ? ` · ${esc(x.topic)}` : ''}</span><div class="qprompt rich">${R.rich(x.prompt)}</div></li>`).join('')}</ol>` : '<div class="loading-row"><span class="spin sm"></span></div>'}`;
+  };
   const paint = () => {
     const attempts = S.attempts.filter((a) => a.set_id === id && a.finished_at).slice(0, 8);
-    const topics = {}; (qs || []).forEach((x) => { topics[x.topic || 'General'] = (topics[x.topic || 'General'] || 0) + 1; });
     const ev = s.daylight_event_uid && S.tests.find((t) => t.uid === s.daylight_event_uid);
-    c.innerHTML = `${R.pageHead(s.title, `${R.classDot(s.class_name)}${esc(s.class_name || 'No class')}${s.unit ? ' · ' + esc(s.unit) : ''} · ${S.qcount[id] || 0} questions${s.test_at ? ` · Test ${esc(R.fmtDate(s.test_at))}` : ''}`,
+    c.innerHTML = `${R.pageHead(s.title, `${R.classDot(s.class_name)}${esc(s.class_name || 'No class')}${s.unit ? ' · ' + esc(s.unit) : ''} · ${R.pl(S.qcount[id] || 0, 'question')}${s.test_at ? ` · Test ${esc(R.fmtDate(s.test_at))}` : ''}`,
       `<button class="icon-btn" data-set-more aria-label="More" title="More">${ic('more')}</button>`)}
       <div class="mode-grid">
         <button class="mode" data-go="play/${id}"><span class="mode-ic" style="--c:var(--accent)">${ic('quiz')}</span><b>Quiz</b><span>One question at a time, with feedback</span></button>
@@ -151,16 +161,14 @@ R.addRoute(/^sets\/([0-9a-f-]{36})$/, 'set', async (c, id) => {
       </div>
       ${ev ? `<div class="note-row">${ic('cal', 'sm')}<span>Linked to <b>${esc(ev.title)}</b> on ${esc(R.fmtDay(ev.starts_at))} in Daylight.</span><button class="btn sm ghost" data-schedule>${ic('calPlus', 'sm')}Schedule study time</button></div>` : ''}
       <div class="two-col">
-        <section class="dcard"><div class="dcard-h"><h2>Questions</h2><span class="dsub">${Object.keys(topics).length} ${Object.keys(topics).length === 1 ? 'topic' : 'topics'}</span></div>
-          ${qs ? `<ol class="qlist">${qs.map((x) => `<li><span class="qtype">${R.typeLabel(x.type)}</span><div class="qprompt rich">${R.rich(x.prompt)}</div>${x.topic ? `<span class="qtopic">${esc(x.topic)}</span>` : ''}</li>`).join('')}</ol>` : '<div class="loading-row"><span class="spin sm"></span></div>'}
-        </section>
+        <section class="dcard" id="set-qs">${qsHtml()}</section>
         <section class="dcard"><div class="dcard-h"><h2>Recent results</h2></div>
           ${attempts.length ? `<div class="alist">${attempts.map((a) => `<button class="arow" data-go="results/${a.id}"><span class="amain"><b>${R.modeLabel(a)}</b><span>${esc(R.fmtDate(a.finished_at))} · ${esc(R.fmtTime(a.finished_at))}${a.flags_count ? ` · ${a.flags_count} flagged` : ''}</span></span><span class="ascore" style="color:${masteryColor(scoreOf(a))}">${scoreOf(a)}%</span></button>`).join('')}</div>` : `<p class="dempty">${ic('results', 'sm')}<span>Your scores show up here after a quiz or game.</span></p>`}
         </section>
       </div>`;
   };
   R.title = s.title; paint();
-  if (!qs) { try { qs = await R.loadQuestions(id); (R.cache = R.cache || {})[id] = qs; if (R.route.name === 'set' && R.route.params[0] === id) paint(); } catch (e) { fail(e, 'Couldn’t load questions'); } }
+  if (!qs) { try { qs = await R.loadQuestions(id); (R.cache = R.cache || {})[id] = qs; if (R.route.name === 'set' && R.route.params[0] === id) { const box = $('#set-qs'); if (box) box.innerHTML = qsHtml(); } } catch (e) { fail(e, 'Couldn’t load questions'); } }
   c.onclick = (e) => {
     if (e.target.closest('[data-pick-game]')) return R.pickGame(id);
     if (e.target.closest('[data-schedule]')) return R.scheduleDialog({ set: s });
@@ -176,10 +184,19 @@ R.addRoute(/^sets\/([0-9a-f-]{36})$/, 'set', async (c, id) => {
 R.typeLabel = (t) => ({ multiple_choice: 'Multiple choice', true_false: 'True or false', typed: 'Typed answer', matching: 'Matching' }[t] || t);
 R.modeLabel = (a) => a.mode === 'game' ? (R.GAME_NAMES && R.GAME_NAMES[a.game_type]) || 'Game' : a.mode === 'review' ? 'Review' : a.mode === 'flashcards' ? 'Flashcards' : 'Quiz';
 function deleteSet(s) {
-  confirmDialog({ title: 'Delete this set?', text: `“${s.title}” and its questions, scores and review cards will be deleted. Results PDFs already saved in Shelf stay there.`, run: async () => {
-    try { await q(sb.from('recall_sets').delete().eq('id', s.id)); S.sets = S.sets.filter((x) => x.id !== s.id); delete S.qcount[s.id]; await R.refreshDue(); toast('Set deleted'); R.go('sets'); }
-    catch (e) { fail(e, 'Couldn’t delete'); }
-  } });
+  const n = S.attempts.filter((a) => a.set_id === s.id).length, pdfs = S.results.filter((r) => r.shelf_file_id && S.attempts.some((a) => a.id === r.attempt_id && a.set_id === s.id)).length;
+  confirmDialog({ title: 'Delete this set?', danger: true, ok: 'Delete set',
+    text: `“${s.title}” and everything made from it will be deleted: its questions, ${n ? `${n} ${n === 1 ? 'result' : 'results'}` : 'results'}, review cards, and the weak spots and streak days that came only from it.${pdfs ? ` ${pdfs === 1 ? 'Its PDF report stays' : `Its ${pdfs} PDF reports stay`} in Shelf › School › ${s.class_name || 'General'} › Results. Delete ${pdfs === 1 ? 'it' : 'them'} there if you don’t want ${pdfs === 1 ? 'it' : 'them'}.` : ''}`,
+    run: async () => {
+      try {
+        await q(sb.from('recall_sets').delete().eq('id', s.id));
+        const gone = new Set(S.attempts.filter((a) => a.set_id === s.id).map((a) => a.id));
+        S.sets = S.sets.filter((x) => x.id !== s.id); delete S.qcount[s.id];
+        S.attempts = S.attempts.filter((a) => !gone.has(a.id)); S.results = S.results.filter((r) => !gone.has(r.attempt_id));
+        const [weak] = await Promise.all([q(sb.from('recall_weak_spots').select('*').order('mastery', { ascending: true })).catch(() => S.weak), R.refreshDue()]);
+        S.weak = weak; R.renderSide(); toast('Set deleted'); R.go('sets', { replace: true });
+      } catch (e) { fail(e, 'Couldn’t delete'); }
+    } });
 }
 R.deleteSet = deleteSet;
 
@@ -219,7 +236,7 @@ R.addRoute(/^review$/, 'review', (c) => {
       ${card('Today’s review', `<div class="big-num"><b>${total}</b><span>${total === 1 ? 'card' : 'cards'} due today</span></div>
         <p class="dsub">${total ? `Today’s session is ${Math.min(total, 20)} ${Math.min(total, 20) === 1 ? 'card' : 'cards'}, about ${Math.max(1, Math.round(Math.min(total, 20) * 0.3))} min. Rate each one Again, Hard, Good or Easy.` : 'Nothing due. Questions you answer in quizzes, games and flashcards are scheduled here automatically.'}</p>
         <div class="dcard-f"><button class="btn primary" data-go="cards/due" ${total ? '' : 'disabled'}>${ic('play', 'sm')}Start today’s review</button></div>`, '', 'c-review')}
-      ${card('How it works', `<ul class="how"><li>${ic('check2', 'sm')}<span><b>Again</b> brings the card back in 10 minutes.</span></li><li>${ic('check2', 'sm')}<span><b>Hard</b>, <b>Good</b> and <b>Easy</b> push it out further each time: 1 day, 6 days, then longer.</span></li><li>${ic('check2', 'sm')}<span>Missing a question in a quiz or game puts it back in the queue for tomorrow.</span></li></ul>`)}
+      ${card('How it works', `<ul class="how"><li>${ic('check2', 'sm')}<span><b>Again</b> brings the card back in 10 minutes.</span></li><li>${ic('check2', 'sm')}<span><b>Hard</b>, <b>Good</b> and <b>Easy</b> push it out further each time. A new card comes back in 1, 2 or 4 days, and the gaps keep growing.</span></li><li>${ic('check2', 'sm')}<span>Missing a question in a quiz or game puts it back in the queue for tomorrow.</span></li></ul>`)}
     </div>
     <div class="sec-h">Flashcards by set</div>
     ${list.length ? `<div class="set-grid">${list.map((s) => setCard(s).replace(`data-go="sets/${s.id}"`, `data-go="cards/${s.id}"`)).join('')}</div>` : `<p class="dempty">${ic('cards', 'sm')}<span>Approved sets show up here for flashcards.</span></p>`}`;
@@ -227,7 +244,7 @@ R.addRoute(/^review$/, 'review', (c) => {
 
 // ---------- Results history ----------
 R.addRoute(/^results$/, 'results', (c) => {
-  const done = S.attempts.filter((a) => a.finished_at);
+  const done = S.attempts.filter((a) => a.finished_at && R.setById(a.set_id));
   const resBy = {}; S.results.forEach((r) => { resBy[r.attempt_id] = r; });
   c.innerHTML = `${R.pageHead('Results', `${done.length} finished ${done.length === 1 ? 'session' : 'sessions'}. Every quiz also saves a PDF report to Shelf.`)}
     ${done.length ? `<div class="rtable" role="table"><div class="rhead" role="row"><span>Set</span><span>Mode</span><span>Date</span><span>Score</span><span>Report</span></div>
@@ -313,7 +330,7 @@ function drawSettings() {
       <div class="set-row"><div class="k"><b>Question writing and grading</b><span>AI only writes practice questions from your notes and checks typed answers. It never does homework or graded work, and nothing is sent to school systems.</span></div><span class="status-pill ${AIS_OK === true ? 'ok' : AIS_OK === false ? 'bad' : ''}">${AIS_OK === true ? 'Ready' : AIS_OK === false ? 'Needs GROQ_API_KEY' : 'Checking…'}</span></div>
     </div>
     <div class="set-group"><div class="set-group-title">Connections (MCP)</div>
-      <div class="set-row"><div class="k"><b>Recall MCP server</b><span>Add this address as a custom connector in Claude or ChatGPT. You approve each assistant with the same Allow access popup as Daylight.</span></div><button class="btn sm" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div>
+      <div class="set-row"><span class="ai-tile other sm" aria-hidden="true">${ic('plug', 'sm')}</span><div class="k"><b>Recall MCP server</b><span>Add this address as a custom connector in Claude or ChatGPT. You approve each assistant with the same Allow access popup as Daylight.</span></div><button class="btn sm" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div>
       ${CONN.loading && !CONN.loaded ? '<div class="set-row"><span class="spin sm"></span><div class="k"><span>Loading connections…</span></div></div>' : CONN.err ? `<div class="set-row"><div class="k"><span>${esc(CONN.err)}</span></div></div>`
         : live.length ? live.map((g) => `<div class="set-row">${R.aiTile(R.aiFor(g.client_name), true, g.client_name)}<div class="k"><b>${esc(g.client_name || 'Connected app')}</b><span>${g.can_delete ? 'Read, create and delete' : g.can_write ? 'Read and create' : 'Read only'} · allowed ${esc(R.fmtDate(g.granted_at))}${g.last_used_at ? ' · used ' + esc(R.fmtAgo(g.last_used_at)) : ''}</span></div><button class="btn sm" data-s="conn-edit" data-cid="${esc(g.client_id)}">Change</button><button class="btn sm danger" data-s="disconnect" data-cid="${esc(g.client_id)}">Disconnect</button></div>`).join('')
         : '<div class="set-row"><div class="k"><span>No assistants connected to Recall yet.</span></div></div>'}
@@ -338,7 +355,8 @@ R.addRoute(/^settings$/, 'settings', (c) => {
     const sg = e.target.closest('[data-seg]'); if (sg) {
       const k = sg.dataset.seg, v = k === 'timer_default_seconds' ? Number(sg.dataset.v) : sg.dataset.v; DRAFT.cfg[k] = v;
       $$(`[data-seg="${k}"]`, c).forEach((b) => { const on = b === sg; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-      if (k === 'theme') { R.draftTheme = v; R.applyTheme(v); }
+      // Theme is applied and kept right away, like Daylight and Shelf. It never asks for Save or blocks leaving the page.
+      if (k === 'theme') { S.cfg = { ...S.cfg, theme: v }; R.saveLocal(); R.draftTheme = null; R.applyTheme(); R.saveSettingsRow({ ...S.cfg }).catch((x) => fail(x, 'Couldn’t save the theme')); }
       return syncBar();
     }
     const b = e.target.closest('[data-s]'); if (!b) return;

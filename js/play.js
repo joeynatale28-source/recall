@@ -90,7 +90,7 @@ R.addRoute(/^play\/([0-9a-f-]{36}|topic)$/, 'play', async (c, target) => {
         <div class="set-row"><div class="k"><b>Timer per question</b></div>${R.seg('timer', cfg.timer, [[0, 'Off'], [30, '30s'], [60, '60s'], [90, '90s'], [120, '2 min']])}</div>
         <div class="set-row"><div class="k"><b>Anti-cheat</b><span>${cfg.anti ? 'Leaving this tab or window during a question marks it wrong and flags it.' : 'Off for this quiz.'}</span></div>${R.tog('anti', cfg.anti)}</div>
       </div>
-      <div class="ps-acts"><button class="btn ghost" data-go="${target === 'topic' ? '' : 'sets/' + L.set.id}">Back</button><button class="btn primary big" data-begin>${ic('play', 'sm')}Start quiz</button></div>
+      <div class="ps-acts"><button class="btn ghost" data-back="${target === 'topic' ? '' : 'sets/' + L.set.id}">Back</button><button class="btn primary big" data-begin>${ic('play', 'sm')}Start quiz</button></div>
       <p class="ps-note">${ic('lock', 'xs')}Practice only. Scores stay in Recall. No camera, no keystroke or screen recording.</p>
     </div></div>`;
   };
@@ -115,12 +115,11 @@ async function runQuiz(c, L, cfg, target) {
   R.cleanup = stopAll;
   const cur = () => list[st.i];
   function frame(body) {
-    const pct = (st.i / list.length) * 100;
+    const pct = (Math.min(st.i + 1, list.length) / list.length) * 100;
     c.innerHTML = `<div class="quiz">
       <div class="qz-top"><button class="icon-btn" data-quit aria-label="Leave quiz" title="Leave quiz">${ic('x')}</button>
-        <div class="qz-prog"><div class="qz-bar"><i style="width:${pct}%"></i></div><span>Question ${st.i + 1} of ${list.length}</span></div>
-        ${cfg.timer ? `<span class="qz-timer" id="qz-timer">${ic('timer', 'sm')}<b>${st.left}</b></span>` : '<span class="qz-timer off"></span>'}
-        ${cfg.anti ? `<span class="qz-shield" title="Anti-cheat on">${ic('shield', 'sm')}</span>` : ''}</div>
+        <div class="qz-prog"><div class="qz-bar"><i style="width:${pct}%"></i></div><span>Question ${st.i + 1} of ${list.length}${cfg.anti ? `<span class="qz-shield" title="Leaving the tab or window marks the question wrong">${ic('shield', 'xs')}Anti-cheat on</span>` : ''}</span></div>
+        ${cfg.timer ? `<span class="qz-timer" id="qz-timer">${ic('timer', 'sm')}<b>${st.left}</b></span>` : '<span class="qz-timer off"></span>'}</div>
       <div class="qz-stage">${body}</div></div>`;
   }
   function ask() {
@@ -185,7 +184,7 @@ async function runQuiz(c, L, cfg, target) {
   }
   document.addEventListener('keydown', onKey);
   c.onclick = (e) => {
-    if (e.target.closest('[data-quit]')) return R.go(R.route.params[0] === 'topic' ? '' : `sets/${L.set.id}`);
+    if (e.target.closest('[data-quit]')) return R.backTo(R.route.params[0] === 'topic' ? '' : `sets/${L.set.id}`);
     const o = e.target.closest('.qz-ans:not(.locked) [data-ans]'); if (o) return answer(o.dataset.ans);
     if (e.target.closest('.qz-ans:not(.locked) [data-matchgo]')) { const m = R.readMatch($('.qz-ans')); if (Object.values(m).some((v) => !v)) return toast('Match every item first'); return answer(m); }
     if (e.target.closest('[data-next]')) return next();
@@ -207,6 +206,7 @@ R.addRoute(/^cards\/([0-9a-f-]{36}|due)$/, 'cards', async (c, target) => {
       set = { id: qs[0] && qs[0].set_id, title: 'Today’s review', class_name: '' };
     } else { set = R.setById(target); if (!set || set.status !== 'approved') return notReady(c, set); qs = R.shuffle(await R.loadQuestions(target)); }
   } catch (e) { return fail(e, 'Couldn’t load cards'); }
+  let qrows = {}; try { if (qs.length) (await q(sb.from('recall_review_queue').select('*').in('question_id', qs.map((x) => x.id)))).forEach((r) => { qrows[r.question_id] = r; }); } catch (e) {}
   if (R.route.params[0] !== target) return;
   if (!qs.length) { c.innerHTML = R.pageHead('Review') + R.emptyHtml('check2', 'All caught up', 'Nothing is due right now. Cards come back here when it’s time.', '<button class="btn" data-go="review">Back to Review</button>'); return; }
   R.title = target === 'due' ? 'Review' : 'Flashcards: ' + set.title;
@@ -221,9 +221,9 @@ R.addRoute(/^cards\/([0-9a-f-]{36}|due)$/, 'cards', async (c, target) => {
     const x = qs[st.i], ca = x.correct_answer || {};
     const back = x.type === 'multiple_choice' || x.type === 'typed' || x.type === 'true_false' ? `<div class="fc-ans rich">${R.rich(R.answerText(x))}</div>` : `<div class="qv-pairs">${(ca.pairs || []).map((p) => `<span class="rich">${R.rich(p.left)}</span><span class="arr">→</span><span class="rich">${R.rich(p.right)}</span>`).join('')}</div>`;
     const front = `${x.type === 'multiple_choice' ? `<ul class="fc-choices">${(x.choices || []).map((ch) => `<li class="rich">${R.rich(ch)}</li>`).join('')}</ul>` : ''}`;
-    const nextIv = (qual) => { const row = { ease: 2.5 }; const n = R.sm2(row, qual); return qual < 3 ? '10 min' : n.interval_days === 1 ? '1 day' : n.interval_days + ' days'; };
+    const nextIv = (qual) => { const n = R.sm2(qrows[x.id] || { ease: 2.5 }, qual); return qual < 3 ? '10 min' : n.interval_days === 1 ? '1 day' : n.interval_days + ' days'; };
     c.innerHTML = `<div class="quiz cards-run">
-      <div class="qz-top"><button class="icon-btn" data-quit aria-label="Stop" title="Stop">${ic('x')}</button><div class="qz-prog"><div class="qz-bar"><i style="width:${(st.i / qs.length) * 100}%"></i></div><span>Card ${st.i + 1} of ${qs.length}${target === 'due' ? ` · ${esc(setOf(x).title || '')}` : ''}</span></div><span class="qz-timer off"></span></div>
+      <div class="qz-top"><button class="icon-btn" data-quit aria-label="Stop" title="Stop">${ic('x')}</button><div class="qz-prog"><div class="qz-bar"><i style="width:${((st.i + 1) / qs.length) * 100}%"></i></div><span>Card ${st.i + 1} of ${qs.length}${target === 'due' ? ` · ${esc(setOf(x).title || '')}` : ''}</span></div><span class="qz-timer off"></span></div>
       <div class="qz-stage"><button class="fc ${st.flipped ? 'flipped' : ''}" data-flip aria-label="${st.flipped ? 'Answer side' : 'Show answer'}">
         <span class="fc-inner"><span class="fc-face front"><span class="qz-meta">${esc(x.topic || R.typeLabel(x.type))}</span><span class="qz-q rich">${R.rich(x.prompt)}</span>${x.graph ? R.graph(x.graph) : ''}${front}<span class="fc-hint">${ic('refresh', 'xs')}Click or press Space to flip</span></span>
         <span class="fc-face back"><span class="qz-meta">Answer</span>${back}${x.explanation ? `<span class="fc-exp rich">${R.rich(x.explanation)}</span>` : ''}</span></span></button>
@@ -249,7 +249,7 @@ R.addRoute(/^cards\/([0-9a-f-]{36}|due)$/, 'cards', async (c, target) => {
   }
   document.addEventListener('keydown', onKey);
   c.onclick = (e) => {
-    if (e.target.closest('[data-quit]')) return R.go(target === 'due' ? 'review' : `sets/${set.id}`);
+    if (e.target.closest('[data-quit]')) return R.backTo(target === 'due' ? 'review' : `sets/${set.id}`);
     if (e.target.closest('[data-flip]')) { st.flipped = !st.flipped; const f = $('.fc'); f.classList.toggle('flipped', st.flipped); $('.rate').classList.toggle('on', st.flipped); $('.rate').setAttribute('aria-hidden', !st.flipped); $$('.rb').forEach((b) => b.tabIndex = st.flipped ? 0 : -1); return; }
     const r = e.target.closest('[data-rate]'); if (r) rate(Number(r.dataset.rate));
   };
@@ -287,7 +287,7 @@ R.addRoute(/^results\/([0-9a-f-]{36}|at\d+)$/, 'result', async (c, id) => {
       <section class="dcard"><div class="dcard-h"><h2>Score over time</h2></div>${history.length > 1 ? sparkline(history.map((x) => Math.round((Number(x.score) / x.total) * 100))) : '<p class="dempty">' + ic('graph', 'sm') + '<span>Take this again to see your progress.</span></p>'}
         <div class="res-pdf" id="res-pdf">${pdfStatus(a, res)}</div></section>
     </div>
-    <div class="sec-h">Every question</div>
+    ${answers.length ? `<div class="sec-h">Every question</div>` : ''}
     <div class="res-list">${answers.map((r, i) => { const qq = r.q; const g = r.my_answer; const yours = g == null || g === '' ? (r.flagged ? 'Left the quiz' : 'No answer') : qq.type === 'matching' && typeof g === 'object' ? Object.entries(g).map(([l, v]) => `${l}: ${v || '—'}`).join('; ') : qq.type === 'true_false' ? (g === 'true' ? 'True' : 'False') : String(g);
       return `<article class="res-q ${r.is_correct ? 'ok' : 'no'}"><span class="rq-ic">${ic(r.is_correct ? 'check' : 'x', 'sm')}</span><div class="rq-b"><div class="rq-h"><span class="qtype">${i + 1}. ${esc(qq.topic || R.typeLabel(qq.type))}</span>${r.flagged ? `<span class="tag bad">${ic('flag', 'xs')}Flagged</span>` : ''}</div><div class="rq-q rich">${R.rich(qq.prompt)}</div>
         ${a.mode === 'flashcards' || a.mode === 'review' ? `<p class="rq-a">Answer: <span class="rich">${R.rich(R.answerText(qq))}</span> · you rated it ${r.is_correct ? 'known' : 'again'}</p>` : `<p class="rq-a">${r.is_correct ? '' : `You: <span class="rich">${R.rich(yours)}</span> · `}Answer: <span class="rich">${R.rich(R.answerText(qq))}</span></p>`}

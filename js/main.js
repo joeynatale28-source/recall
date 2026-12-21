@@ -37,6 +37,7 @@ function go(path, opts = {}) {
   leave();
 }
 R.go = go;
+R.backTo = (fallback) => go(R.route.from != null && !/^(game|play|cards)\//.test(R.route.from) ? R.route.from : fallback);
 function route() {
   closeMenu(); R.dropMenus();
   document.body.classList.remove('side-open');
@@ -44,8 +45,13 @@ function route() {
   let hit = null, m = null;
   for (const r of ROUTES) { m = p.match(r.re); if (m) { hit = r; break; } }
   if (!hit) { history.replaceState(null, '', BASE); return route(); }
-  R.route = { name: hit.name, params: m.slice(1), path: p };
+  // Remember where a page was opened from, so Back and Quit go there (Games → a game → Back returns to Games).
+  const prev = R.route || {}, live = /^(game|play|cards)$/.test(hit.name) || /^(game|play|cards)\//.test(p);
+  const from = prev.path == null ? null : prev.path === p || (live && /^(game|play|cards)\//.test(prev.path)) ? prev.from : prev.path;
+  R.route = { name: hit.name, params: m.slice(1), path: p, from };
   R.cleanup && R.cleanup(); R.cleanup = null;
+  // Toasts from the page being left go with it; one raised by the action that navigated ("Set approved") stays.
+  $$('#toasts .toast').forEach((t) => { if (Date.now() - Number(t.dataset.at || 0) > 900) { t.classList.add('out'); setTimeout(() => t.remove(), 220); } });
   renderSide();
   const c = $('#content'); c.scrollTop = 0; c.className = 'content view-anim';
   // Only the first paint of a page fades in. Redraws inside the page (picking an option, editing) must not flash.
@@ -113,7 +119,7 @@ const ACT = {
     { label: 'Write my own questions', icon: 'pencil', run: () => go('create?source=manual') },
     { sep: true },
     { label: 'Schedule a study session', icon: 'calPlus', run: () => R.scheduleDialog && R.scheduleDialog() },
-  ]),
+  ], { besideTop: true }),
   reload: () => location.reload(),
 };
 R.ACT = ACT;
@@ -129,6 +135,8 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-act]');
   if (a && ACT[a.dataset.act] && (!inLayer || a.closest('[data-global]'))) { e.preventDefault(); e.stopPropagation(); return ACT[a.dataset.act](a, e); }
   if (inLayer) return;
+  const bk = e.target.closest('[data-back]');
+  if (bk && !bk.disabled) { e.preventDefault(); return R.backTo(bk.dataset.back || ''); }
   const g = e.target.closest('[data-go]');
   if (g && !g.disabled) { e.preventDefault(); return go(g.dataset.go); }
 });
@@ -161,7 +169,7 @@ const AIS = [
   { id: 'chatgpt', name: 'ChatGPT', re: /chatgpt|openai/i, logo: 'assets/ChatGPT-Logo.svg.webp', invert: true },
 ];
 const aiFor = (name) => AIS.find((a) => a.re.test(name || '')) || null;
-const aiTile = (ai, small, label) => ai ? `<span class="ai-tile${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${esc(((label || '?').trim()[0] || '?').toUpperCase())}</span>`;
+const aiTile = (ai, small, label) => ai ? `<span class="ai-tile${small ? ' sm' : ''}" aria-hidden="true"><img src="${ai.logo}" alt="" decoding="async"${ai.invert ? ' style="filter:invert(1)"' : ''}></span>` : `<span class="ai-tile other${small ? ' sm' : ''}" aria-hidden="true">${ic('plug', 'sm')}</span>`;
 const RECALL_TILE = '<span class="ai-tile shelf" aria-label="Recall"><img class="mk-d" src="assets/recall-logo-dark.png" alt=""><img class="mk-l" src="assets/recall-logo-light.png" alt=""></span>';
 R.aiFor = aiFor; R.aiTile = aiTile;
 function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {

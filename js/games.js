@@ -5,23 +5,25 @@
 const R = window.R;
 const { $, $$, esc, ic, S, toast, openDialog, fail } = R;
 
+const RCAR = (x, y, o) => `<g transform="translate(${x} ${y})" opacity="${o}"><path d="M4 14c0-4 3-7 7-7h6l7-7h14c3 0 5 1 7 4l5 6c4 1 6 3 6 7v6H4z" fill="currentColor"/><circle cx="16" cy="23" r="6" fill="var(--panel)" stroke="currentColor" stroke-width="3"/><circle cx="44" cy="23" r="6" fill="var(--panel)" stroke="currentColor" stroke-width="3"/></g>`;
 const scene = (inner, bg) => `<svg class="scene" viewBox="0 0 320 160" aria-hidden="true">${bg || ''}${inner}</svg>`;
 const GAMES = [
   { id: 'race', name: 'Race', icon: 'rocket', color: '#4C8DFF', blurb: 'Every right answer boosts your car. Beat three rivals to the finish line.',
-    art: scene(`<g opacity=".25" stroke="currentColor" stroke-width="2" stroke-dasharray="8 8"><path d="M0 52h320M0 92h320M0 132h320"/></g><path d="M282 20v128" stroke="currentColor" stroke-width="3"/><g fill="currentColor"><rect x="150" y="60" width="46" height="22" rx="7"/><rect x="88" y="100" width="46" height="22" rx="7" opacity=".55"/><rect x="40" y="26" width="46" height="22" rx="7" opacity=".4"/></g><g stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".6"><path d="M120 66h20M112 76h26"/></g>`) },
+    art: scene(`<g opacity=".25" stroke="currentColor" stroke-width="2" stroke-dasharray="10 8"><path d="M0 62h320M0 106h320"/></g><path d="M0 22h320M0 146h320" stroke="currentColor" stroke-width="2" opacity=".35"/><g fill="currentColor">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => `<rect x="${k % 2 ? 270 : 262}" y="${22 + k * 10.33}" width="8" height="10.33"/>`).join('')}</g>${RCAR(150, 30, 1)}${RCAR(92, 74, .55)}${RCAR(40, 118, .35)}<g stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".5"><path d="M118 42h22M110 52h30"/></g>`) },
   { id: 'tower', name: 'Tower Defense', icon: 'tower', color: '#E5534B', blurb: 'Answer to fire your tower. Stop the wave before it reaches your base.',
-    art: scene(`<path d="M0 118h320" stroke="currentColor" stroke-width="2" opacity=".3"/><g fill="currentColor"><path d="M262 118V58l-8-8V36h10v8h8v-8h12v8h8v-8h10v14l-8 8v60z"/><circle cx="70" cy="104" r="12" opacity=".55"/><circle cx="118" cy="104" r="12" opacity=".7"/><circle cx="166" cy="104" r="12"/></g><path d="M248 62 186 98" stroke="currentColor" stroke-width="3" stroke-dasharray="6 6"/>`) },
+    art: scene(`<path d="M0 118h320" stroke="currentColor" stroke-width="2" opacity=".3"/><g transform="translate(-20 0)"><g fill="currentColor"><path d="M262 118V58l-8-8V36h10v8h8v-8h12v8h8v-8h10v14l-8 8v60z"/><circle cx="70" cy="104" r="12" opacity=".55"/><circle cx="118" cy="104" r="12" opacity=".7"/><circle cx="166" cy="104" r="12"/></g><path d="M248 62 186 98" stroke="currentColor" stroke-width="3" stroke-dasharray="6 6"/></g>`) },
   { id: 'match', name: 'Matching', icon: 'match', color: '#4DBDB3', blurb: 'Flip tiles to pair each question with its answer, as fast as you can.',
     art: scene(`<g fill="currentColor">${[0, 1, 2, 3].map((c) => [0, 1].map((r) => `<rect x="${44 + c * 62}" y="${30 + r * 56}" width="50" height="44" rx="9" opacity="${(c + r) % 3 === 0 ? 1 : .35}"/>`).join('')).join('')}</g>`) },
   { id: 'survival', name: 'Survival', icon: 'heart', color: '#E57FA6', blurb: 'Three lives. Build a streak for bonus points. How long can you last?',
-    art: scene(`<g fill="currentColor"><path d="M110 112s-26-16-26-35a15 15 0 0 1 26-10 15 15 0 0 1 26 10c0 19-26 35-26 35z"/><path d="M160 112s-26-16-26-35a15 15 0 0 1 26-10 15 15 0 0 1 26 10c0 19-26 35-26 35z" opacity=".7"/><path d="M210 112s-26-16-26-35a15 15 0 0 1 26-10 15 15 0 0 1 26 10c0 19-26 35-26 35z" opacity=".3"/></g>`) },
+    art: scene(`<g fill="currentColor"><path d="M96 112s-26-16-26-35a15 15 0 0 1 26-10 15 15 0 0 1 26 10c0 19-26 35-26 35z"/><path d="M160 112s-26-16-26-35a15 15 0 0 1 26-10 15 15 0 0 1 26 10c0 19-26 35-26 35z" opacity=".7"/><path d="M224 112s-26-16-26-35a15 15 0 0 1 26-10 15 15 0 0 1 26 10c0 19-26 35-26 35z" opacity=".3"/></g>`) },
   { id: 'sprint', name: 'Timed Sprint', icon: 'bolt', color: '#E0AE57', blurb: '60 seconds. Answer as many as you can. Wrong answers cost 2 seconds.',
     art: scene(`<circle cx="160" cy="84" r="50" fill="none" stroke="currentColor" stroke-width="10" opacity=".25"/><path d="M160 34a50 50 0 0 1 47 33" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round"/><path d="M166 56 146 88h16l-6 26 22-34h-16z" fill="currentColor"/>`) },
 ];
 R.GAMES = GAMES; R.GAME_NAMES = Object.fromEntries(GAMES.map((g) => [g.id, g.name]));
 
 // ---------- Shared shell ----------
-R.addRoute(/^game\/(race|tower|match|survival|sprint)\/([0-9a-f-]{36})$/, 'game', async (c, gid, setId) => {
+R.addRoute(/^game\/(race|tower|match|matching|survival|sprint)\/([0-9a-f-]{36})$/, 'game', async (c, gid, setId) => {
+  if (gid === 'matching') return R.go(`game/match/${setId}`, { replace: true });
   const G = GAMES.find((g) => g.id === gid);
   c.innerHTML = '<div class="loading-row tall"><span class="spin"></span></div>';
   let L; try { L = await R.loadFor(setId); } catch (e) { return fail(e, 'Couldn’t load the game'); }
@@ -32,7 +34,7 @@ R.addRoute(/^game\/(race|tower|match|survival|sprint)\/([0-9a-f-]{36})$/, 'game'
     c.innerHTML = `<div class="play-start"><div class="ps-card game-intro" style="--c:${G.color}"><div class="gi-art">${G.art}</div>
       <span class="ps-class">${R.classDot(L.set.class_name)}${esc(L.set.title)}</span><h1>${esc(G.name)}</h1><p class="ps-sub">${esc(G.blurb)}</p>
       <p class="ps-note">${ic('info', 'xs')}Points stay in the game. Your accuracy is saved to Results, and missed questions come back in Review.</p>
-      <div class="ps-acts"><button class="btn ghost" data-go="sets/${L.set.id}">Back</button><button class="btn primary big" data-begin>${ic('play', 'sm')}Play</button></div></div></div>`;
+      <div class="ps-acts"><button class="btn ghost" data-back="sets/${L.set.id}">Back</button><button class="btn primary big" data-begin>${ic('play', 'sm')}Play</button></div></div></div>`;
   };
   intro();
   c.onclick = async (e) => {
@@ -78,7 +80,7 @@ function makeCtx(c, G, L, att) {
   ctx.hud = (html) => { const h = c.querySelector('.g-hud-r'); if (h) h.innerHTML = html; };
   ctx.frame = (body) => {
     c.innerHTML = `<div class="game g-${G.id}" style="--c:${G.color}"><div class="g-hud"><button class="icon-btn" data-quit aria-label="Quit game" title="Quit">${ic('x')}</button><b class="g-title">${ic(G.icon, 'sm')}${esc(G.name)}</b><span class="grow"></span><div class="g-hud-r"></div></div>${body}</div>`;
-    c.querySelector('[data-quit]').onclick = () => R.go(`sets/${L.set.id}`);
+    c.querySelector('[data-quit]').onclick = () => R.backTo(`sets/${L.set.id}`);
   };
   ctx.end = async (title, sub) => {
     if (ctx.ended) return; ctx.ended = true; ctx.stop(); R.guard = null;
@@ -220,7 +222,7 @@ RUN.survival = (ctx) => {
       if (r.correct) { st.streak++; st.best = Math.max(st.best, st.streak); ctx.points += 100 * Math.min(5, 1 + Math.floor(st.streak / 3)); if (st.streak % 3 === 0) pop($('#streak'), `×${Math.min(5, 1 + Math.floor(st.streak / 3))}`, 'ok'); }
       else { st.streak = 0; st.lives--; const l = $$('.life.on'); if (l.length) l[l.length - 1].classList.add('lost'); }
       draw();
-      if (st.lives <= 0) return ctx.end('Out of lives', `You answered ${st.n} questions with a best streak of ${st.best}.`);
+      if (st.lives <= 0) return ctx.end('Out of lives', `You answered ${R.pl(st.n, 'question')} with a best streak of ${st.best}.`);
       if (st.n >= st.max) return ctx.end('You survived!', `Every question twice, best streak ${st.best}.`);
     }
   })();

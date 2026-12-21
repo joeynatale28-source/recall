@@ -15,4 +15,4 @@ Practice only. Recall never does graded work or submits anything to school syste
 GitHub Pages serves the `main` branch root as is: https://joeynatale28-source.github.io/recall/ (the app also works at a domain root).
 There is no build step. `config.js` holds only the public Supabase URL and publishable browser key; Row Level Security
 protects the data. Never put a secret or service key in the repository. Run `node release.mjs` before a release to bump
-the cache-busting stamp in `index.html`. `404.html` hands deep links back to the app.
+the cache-busting stamp in `index.html`. The deploy copies `index.html` to `404.html`, so a refresh or deep link on any route opens the app at that page.

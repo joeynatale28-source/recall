@@ -17,7 +17,7 @@ function isFormula(tok) {
   return core.length >= 2;
 }
 function katex(tex, display) {
-  try { return window.katex.renderToString(tex, { throwOnError: false, displayMode: !!display, output: 'html', strict: 'ignore', trust: false }); }
+  try { return window.katex.renderToString(tex, { throwOnError: false, displayMode: !!display, output: 'html', strict: 'ignore', trust: false, macros: { '\\frac': '\\dfrac' } }); }
   catch (e) { return `<code>${esc(tex)}</code>`; }
 }
 // Plain text: escape, then make arrows, exponents and bare formulas look right

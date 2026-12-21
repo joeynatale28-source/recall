@@ -42,6 +42,7 @@ const fmtDur = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); const m =
 const initials = (name) => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pl = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -189,7 +190,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { i
 // ---------- Toasts ----------
 function toast(text, undo) {
   const w = $('#toasts'); if (!w) return;
-  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status');
+  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.dataset.at = Date.now();
   el.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Undo</button>' : ''}`;
   if (undo) el.querySelector('button').onclick = () => { undo(); kill(); };
   while (w.children.length > 2) w.firstChild.remove();
@@ -238,6 +239,8 @@ function openMenu(at, items, opts = {}) {
   if (x < lo) x = Math.min(r.left, hi - mw); if (x + mw > hi) x = hi - mw; if (x < lo) x = lo;
   let y = r.bottom + 4, up = false;
   if (y + mh > vh - 8) { if (r.top - mh - 4 >= 8) { y = r.top - mh - 4; up = true; } else y = Math.max(8, vh - 8 - mh); }
+  // The New menu opens next to the sidebar, level with its button, so it never covers the nav or the Review badge.
+  if (opts.besideTop && side && innerWidth > 860) { const sbr = col.getBoundingClientRect(); x = Math.min(sbr.right + 8, innerWidth - mw - 8); y = Math.max(8, Math.min(r.top, vh - mh - 8)); up = false; }
   if (opts.beside && side && innerWidth > 860) { const sbr = col.getBoundingClientRect(); x = Math.min(sbr.right + 8, innerWidth - mw - 8); y = Math.max(8, Math.min(r.bottom - mh, vh - mh - 8)); up = true; }
   m.style.left = Math.round(x) + 'px'; m.style.top = Math.round(y) + 'px';
   const ox = Math.max(0, Math.min(mw, (isEl ? (r.left + r.right) / 2 : r.left) - x));
@@ -362,8 +365,10 @@ function sm2(row, quality) {
   else {
     reps += 1;
     interval = reps === 1 ? 1 : reps === 2 ? 6 : Math.round(Math.max(1, interval) * ease);
-    if (quality === 3) interval = Math.max(1, Math.round(interval * 0.8));
-    if (quality === 5) interval = Math.round(interval * 1.3);
+    // Hard, Good and Easy always land on different days: a new card goes 1 / 2 / 4 days out, later ones scale the same way.
+    if (reps === 1) interval = quality === 3 ? 1 : quality === 4 ? 2 : 4;
+    else if (quality === 3) interval = Math.max(1, Math.round(interval * 0.8));
+    else if (quality === 5) interval = Math.max(interval + 1, Math.round(interval * 1.3));
   }
   ease = Math.max(1.3, Math.round((ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))) * 100) / 100);
   const due = new Date(); due.setHours(4, 0, 0, 0); due.setDate(due.getDate() + Math.min(365, interval));
@@ -471,7 +476,7 @@ function pickFile(accept, multiple) {
 const ROUTES = [];
 Object.assign(R, {
   ROUTES, addRoute: (re, name, fn) => ROUTES.push({ re, name, fn }),
-  $, $$, esc, KB, MB, GB, sleep, fmtSize, fmtDate, fmtTime, fmtDay, fmtAgo, fmtDur, daysUntil, initials, pct, shuffle, uuid, calmMotion,
+  $, $$, esc, pl, KB, MB, GB, sleep, fmtSize, fmtDate, fmtTime, fmtDay, fmtAgo, fmtDur, daysUntil, initials, pct, shuffle, uuid, calmMotion,
   P, ic, folderIc, CLASSES, classInfo, classColor, classDot,
   SB_URL, SB_KEY, MISSING, sb, errMsg, fail, q, authHeaders, ai, aiStatus,
   S, DEF, saveLocal, themeOf, applyTheme, toast, menu: { open: openMenu, close: closeMenu, drop: dropMenus, get el() { return menuEl; } },
