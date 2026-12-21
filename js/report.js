@@ -50,6 +50,8 @@ const looksChem = (t) => (/\d/.test(t) || /[A-Z][a-z]/.test(t)) && (t.match(/[A-
 function plainText(s) {
   if (s == null) return '';
   s = String(s).replace(/\r/g, '');
+  // Markdown from notes and explanations: keep the words, drop the marks (pictures become [image: alt])
+  s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, (m, alt) => alt ? `[image: ${alt}]` : '[image]').replace(/\[([^\]]+)\]\((https:[^)]*)\)/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1$2').replace(/`([^`]+)`/g, '$1').replace(/^#{1,4}\s+/gm, '');
   s = s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g, (m, a, b, c, d) => tex(a || b || c || d));
   s = s.replace(/\\ce\{([^}]*)\}/g, (m, a) => chem(a));
   // bare formulas and powers in plain text (same rules the screen uses)
@@ -201,7 +203,6 @@ R.saveReport = async (ctx) => {
   let name = `${base}.pdf`; for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} (${i}).pdf`;
   const file = await R.shelf.upload(folder.id, name, blob, 'application/pdf');
   const result = await q(sb.from('recall_results').upsert({ attempt_id: a.id, shelf_file_id: file.id }, { onConflict: 'attempt_id' }).select().single());
-  R.usage && R.usage();
   return { result, file, path: `School › ${cls} › Results › ${name}` };
 };
 R.buildReportPdf = buildPdf; // used by the local check

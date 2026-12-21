@@ -1,5 +1,6 @@
 /* Recall — rich text for questions: math ($…$ LaTeX via KaTeX), chemistry ($\ce{…}$ via mhchem, plus a safety net that
-   turns bare formulas like 2Al2O3 into proper subscripts), arrows, exponents, and small graphs drawn as SVG. */
+   turns bare formulas like 2Al2O3 into proper subscripts), arrows, exponents, small graphs drawn as SVG, light Markdown
+   (notes pages and explanations), and images or video attached to questions, flashcards and notes. */
 (() => {
 'use strict';
 const R = window.R, { esc } = R;
@@ -20,13 +21,25 @@ function katex(tex, display) {
   try { return window.katex.renderToString(tex, { throwOnError: false, displayMode: !!display, output: 'html', strict: 'ignore', trust: false, macros: { '\\frac': '\\dfrac' } }); }
   catch (e) { return `<code>${esc(tex)}</code>`; }
 }
+// Light Markdown inside a line: **bold**, *italic*, `code`, [links](https://…) and ![images](https://… or recall-media:…)
+const SAFE_URL = /^(https:\/\/|recall-media:)[^\s"'<>]+$/;
+function mdInline(out, keep) {
+  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, url) => { const u = url.replace(/&amp;/g, '&'); return SAFE_URL.test(u) ? keep(mediaOne({ type: 'image', url: u, alt: alt.replace(/&amp;/g, '&') }, true)) : m; });
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, url) => { const u = url.replace(/&amp;/g, '&'); return /^https:\/\//.test(u) ? keep(`<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`) : m; });
+  out = out.replace(/`([^`]+)`/g, (m, c) => keep(`<code>${c}</code>`));
+  return out;
+}
+function mdEmph(out) { return out.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>').replace(/(^|\W)__([^_]+)__(?=\W|$)/g, '$1<b>$2</b>'); }
 // Plain text: escape, then make arrows, exponents and bare formulas look right
-function plain(s, chem) {
+function plain(s, chem, md) {
   let out = esc(s);
+  const held = []; const keep = (h) => `\u0000${held.push(h) - 1}\u0000`;
+  if (md) out = mdInline(out, keep);
   out = out.replace(/(\s|^)(-&gt;|=&gt;|--&gt;)(\s|$)/g, '$1→$3').replace(/&lt;-&gt;|⇌/g, '⇌');
   out = out.replace(/\b([a-zA-Z0-9)])\^(\(?-?[a-zA-Z0-9.]+\)?)/g, (m, b, e) => `${b}<sup>${e.replace(/^\((.*)\)$/, '$1')}</sup>`);
   if (chem !== false) out = out.replace(FORMULA, (m, pre, tok) => isFormula(tok) ? pre + katex(`\\ce{${tok.replace(/\^/, '')}}`) : m);
-  return out.replace(/\n/g, '<br>');
+  if (md) out = mdEmph(out);
+  return out.replace(/\n/g, '<br>').replace(/\u0000(\d+)\u0000/g, (m, i) => held[+i]);
 }
 // Text with $…$ / $$…$$ / \(…\) math. "\$" is a literal dollar sign.
 function rich(s, opts = {}) {
@@ -44,7 +57,58 @@ function rich(s, opts = {}) {
     buf += src[i++];
   }
   parts.push({ t: buf });
-  return parts.map((p) => (p.m != null ? katex(p.m, p.d && !opts.inline) : plain(p.t, opts.chem))).join('');
+  return parts.map((p) => (p.m != null ? katex(p.m, p.d && !opts.inline) : plain(p.t, opts.chem, opts.md))).join('');
+}
+// Notes pages: headings, lists, quotes, paragraphs and $$ blocks, each line rendered with rich(…, {md: true}).
+function md(src) {
+  const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const out = []; let para = [], list = null;
+  const flush = () => { if (para.length) { out.push(`<p>${rich(para.join('\n'), { md: true })}</p>`); para = []; } if (list) { out.push(`<${list.t}>${list.items.map((x) => `<li>${rich(x, { md: true })}</li>`).join('')}</${list.t}>`); list = null; } };
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i], t = ln.trim(); let m;
+    if (!t) { flush(); continue; }
+    if (t.startsWith('$$') && !(t.length > 4 && t.endsWith('$$'))) { flush(); const buf = [t.slice(2)]; while (++i < lines.length && !lines[i].includes('$$')) buf.push(lines[i]); if (i < lines.length) buf.push(lines[i].slice(0, lines[i].indexOf('$$'))); out.push(`<div class="md-math">${katex(buf.join('\n'), true)}</div>`); continue; }
+    if ((m = t.match(/^(#{1,4})\s+(.*)$/))) { flush(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${rich(m[2], { md: true })}</h${n}>`); continue; }
+    if (/^(-{3,}|\*{3,})$/.test(t)) { flush(); out.push('<hr>'); continue; }
+    if ((m = t.match(/^>\s?(.*)$/))) { flush(); out.push(`<blockquote>${rich(m[1], { md: true })}</blockquote>`); continue; }
+    if ((m = t.match(/^([-*•]|\d+[.)])\s+(.*)$/))) { const tag = /\d/.test(m[1]) ? 'ol' : 'ul'; if (para.length) { out.push(`<p>${rich(para.join('\n'), { md: true })}</p>`); para = []; } if (list && list.t !== tag) flush(); list = list || { t: tag, items: [] }; list.items.push(m[2]); continue; }
+    if (list) flush();
+    para.push(ln);
+  }
+  flush();
+  return out.join('');
+}
+
+// ---------- Images and video ----------
+// A media item is {type: 'image'|'video', url, alt?, caption?}. url is https:// or recall-media:<path> (Recall's private
+// bucket, shown through a short-lived signed link). YouTube links play inline (privacy-enhanced embed).
+function ytId(u) { const m = String(u).match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,15})/); return m ? m[1] : null; }
+function mediaOne(x, inline) {
+  if (!x || !x.url || !SAFE_URL.test(String(x.url))) return '';
+  const url = String(x.url), ref = url.startsWith('recall-media:') ? url.slice(13) : null, alt = esc(x.alt || x.caption || '');
+  const cap = x.caption && !inline ? `<figcaption>${rich(x.caption, { md: true })}</figcaption>` : '';
+  let inner;
+  const yt = x.type === 'video' || /youtu/.test(url) ? ytId(url) : null;
+  if (yt) inner = `<span class="media-frame"><iframe src="https://www.youtube-nocookie.com/embed/${yt}" title="${alt || 'Video'}" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></span>`;
+  else if (x.type === 'video') inner = `<video controls preload="metadata" playsinline ${ref ? `data-ref="${esc(ref)}"` : `src="${esc(url)}"`}></video>`;
+  else inner = `<img alt="${alt}" loading="lazy" decoding="async" ${ref ? `data-ref="${esc(ref)}"` : `src="${esc(url)}"`}>`;
+  const tag = inline ? 'span' : 'figure';
+  return `<${tag} class="media${inline ? ' inline' : ''}${x.type === 'video' || yt ? ' is-video' : ''}">${inner}${cap}</${tag}>`;
+}
+function mediaHtml(list) { const items = (Array.isArray(list) ? list : []).map((x) => mediaOne(x)).filter(Boolean); return items.length ? `<div class="media-list n${Math.min(items.length, 3)}">${items.join('')}</div>` : ''; }
+// Fill in signed links for recall-media pictures and videos under root. Links are reused for 50 minutes.
+const SIGNED = new Map();
+async function hydrateMedia(root = document) {
+  const els = [...root.querySelectorAll('[data-ref]:not([src])')]; if (!els.length) return;
+  const now = Date.now(), need = [...new Set(els.map((e) => e.dataset.ref))].filter((p) => !(SIGNED.has(p) && SIGNED.get(p).exp > now));
+  if (need.length) {
+    try {
+      const { data, error } = await R.sb.storage.from('recall-media').createSignedUrls(need, 3600);
+      if (error) throw error;
+      (data || []).forEach((d) => { if (d.signedUrl) SIGNED.set(d.path, { url: d.signedUrl, exp: now + 50 * 60 * 1000 }); });
+    } catch (e) { console.warn('media', e); }
+  }
+  els.forEach((e) => { const h = SIGNED.get(e.dataset.ref); if (h) e.src = h.url; else if (e.closest('.media')) e.closest('.media').classList.add('missing'); });
 }
 
 // ---------- Graphs ----------
@@ -92,5 +156,5 @@ function graph(g, opts = {}) {
   return `<figure class="graph">${g.title ? `<figcaption>${R.rich(g.title)}</figcaption>` : ''}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(g.title || 'Graph')}">${grid}${ax}${lines}${dots}${labels}</svg></figure>`;
 }
 
-Object.assign(R, { rich, graph, compileFn: compile, isFormula });
+Object.assign(R, { rich, md, graph, compileFn: compile, isFormula, mediaHtml, mediaOne, hydrateMedia, ytId });
 })();

@@ -1,11 +1,11 @@
 /* Recall — practice: the quiz (one question at a time, feedback and explanation, optional timer, anti-cheat),
-   flashcards and the daily review (SM-2), the shared attempt recorder used by games, and the results screen. */
+   flashcards and the daily review (SM-2), the attempt recorder, and the results screen. */
 (() => {
 'use strict';
 const R = window.R;
 const { $, $$, esc, ic, S, sb, q, toast, openDialog, fail, errMsg } = R;
 
-// ---------- Attempt recorder (quiz, games, flashcards, review all write the same rows) ----------
+// ---------- Attempt recorder (quiz, flashcards and review all write the same rows) ----------
 // recall_attempts: one per session. recall_answers: one per question. Review queue: SM-2. Weak spots: per topic.
 R.startAttempt = async ({ setId, mode, gameType = null, total, antiCheat = false }) => {
   const a = await q(sb.from('recall_attempts').insert({ set_id: setId, mode, game_type: gameType, total, anti_cheat_on: antiCheat, score: 0, flags_count: 0 }).select().single());
@@ -49,18 +49,19 @@ async function loadFor(target) {
   if (target === 'topic') {
     const p = new URLSearchParams(location.search), cls = p.get('class'), topic = p.get('topic');
     const sets = S.sets.filter((s) => s.status === 'approved' && s.class_name === cls);
-    const qs = sets.length ? await q(sb.from('recall_questions').select('*').in('set_id', sets.map((s) => s.id)).eq('topic', topic)) : [];
+    const qs = sets.length ? await q(sb.from('recall_questions').select('*').in('set_id', sets.map((s) => s.id)).eq('topic', topic).neq('type', 'flashcard')) : [];
     return { set: { id: qs[0] && qs[0].set_id, title: `${topic}`, class_name: cls, options: {} }, qs, label: `Weak spot practice · ${cls}` };
   }
   const set = R.setById(target); if (!set) return { set: null, qs: [] };
-  return { set, qs: await R.loadQuestions(target), label: set.class_name };
+  return { set, qs: (await R.loadQuestions(target)).filter((x) => x.type !== 'flashcard'), label: set.class_name };
 }
 R.loadFor = loadFor;
 function notReady(c, set) {
-  c.innerHTML = R.pageHead(set ? set.title : 'Not available') + R.emptyHtml('info', set ? 'This set isn’t approved yet' : 'This set isn’t here', set ? 'Review and approve its questions first.' : 'It may have been deleted.', set ? `<button class="btn primary" data-go="sets/${set.id}/edit">Review questions</button>` : '<button class="btn" data-go="sets">My Sets</button>');
+  c.innerHTML = R.pageHead(set ? set.title : 'Not available') + (set && set.status === 'approved' ? R.emptyHtml('quiz', 'No quiz questions in this set', 'It only has flashcards or notes. Muse can add quiz questions through the MCP.', `<button class="btn primary" data-go="sets/${set.id}">Open the set</button>`)
+    : R.emptyHtml('info', set ? 'This set isn’t approved yet' : 'This set isn’t here', set ? 'Review and approve it first.' : 'It may have been deleted.', set ? `<button class="btn primary" data-go="sets/${set.id}/edit">Review set</button>` : '<button class="btn" data-go="sets">My Sets</button>'));
 }
 
-// ---------- Answer widgets (shared by quiz and games) ----------
+// ---------- Answer widgets ----------
 const LETTERS = 'ABCDEF';
 R.answerUi = (qq, opts = {}) => {
   if (qq.type === 'multiple_choice') { const ch = qq._choices || (qq._choices = R.shuffle(qq.choices || [])); return `<div class="opts">${ch.map((c, i) => `<button class="opt" data-ans="${esc(c)}"><span class="ol">${LETTERS[i]}</span><span class="rich">${R.rich(c)}</span></button>`).join('')}</div>`; }
@@ -109,7 +110,9 @@ async function runQuiz(c, L, cfg, target) {
   R.guardPath = location.pathname + location.search;
   R.guard = (go) => openDialog({ title: 'Leave this quiz?', body: '<p>Your answers so far are saved, but the quiz won’t be finished or scored.</p>', foot: '<button class="btn ghost" data-cancel>Keep going</button><button class="btn danger solid" data-leave>Leave quiz</button>', onMount: (d, cl) => { d.querySelector('[data-leave]').onclick = () => { cl(); stopAll(); go(); }; } });
   const onHide = () => { if (document.visibilityState === 'hidden') cheat('switched tabs'); };
-  const onBlur = () => { setTimeout(() => { if (!document.hasFocus() && !st.done) cheat('left the window'); }, 150); };
+  // Clicking into a video in the question (a YouTube frame) moves focus into it: that is not leaving the quiz.
+  const inFrame = () => { const a = document.activeElement; return !!(a && a.tagName === 'IFRAME' && c.contains(a)); };
+  const onBlur = () => { setTimeout(() => { if (!document.hasFocus() && !inFrame() && !st.done) cheat('left the window'); }, 150); };
   if (cfg.anti) { document.addEventListener('visibilitychange', onHide); window.addEventListener('blur', onBlur); }
   function stopAll() { st.done = true; clearInterval(st.timer); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('blur', onBlur); document.removeEventListener('keydown', onKey); R.route.live = false; }
   R.cleanup = stopAll;
@@ -125,7 +128,7 @@ async function runQuiz(c, L, cfg, target) {
   function ask() {
     st.phase = 'ask'; st.t0 = performance.now(); st.left = cfg.timer;
     const qq = cur();
-    frame(`<div class="qz-card"><div class="qz-meta">${esc(R.typeLabel(qq.type))}${qq.topic ? ' · ' + esc(qq.topic) : ''}</div><div class="qz-q rich">${R.rich(qq.prompt)}</div>${qq.graph ? R.graph(qq.graph) : ''}<div class="qz-ans">${R.answerUi(qq)}</div></div>`);
+    frame(`<div class="qz-card"><div class="qz-meta">${esc(R.typeLabel(qq.type))}${qq.topic ? ' · ' + esc(qq.topic) : ''}</div><div class="qz-q rich">${R.rich(qq.prompt, { md: true })}</div>${R.mediaHtml(qq.media)}${qq.graph ? R.graph(qq.graph) : ''}<div class="qz-ans">${R.answerUi(qq)}</div></div>`);
     const ti = $('#typed-in'); if (ti) ti.focus();
     clearInterval(st.timer);
     if (cfg.timer) st.timer = setInterval(() => { st.left--; const el = $('#qz-timer'); if (el) { el.querySelector('b').textContent = st.left; el.classList.toggle('low', st.left <= 5); } if (st.left <= 5 && st.left > 0) R.beep('tick'); if (st.left <= 0) { clearInterval(st.timer); answer(undefined, { timeout: true }); } }, 1000);
@@ -147,11 +150,11 @@ async function runQuiz(c, L, cfg, target) {
     R.beep(g.correct ? 'good' : 'bad');
     const last = st.i === list.length - 1;
     const yours = given == null || given === '' ? '' : qq.type === 'matching' ? Object.entries(given).map(([l, r]) => `${l} → ${r || '—'}`).join('; ') : qq.type === 'true_false' ? (given === 'true' ? 'True' : 'False') : String(given);
-    frame(`<div class="qz-card done ${g.correct ? 'right' : 'wrong'}"><div class="qz-meta">${esc(R.typeLabel(qq.type))}${qq.topic ? ' · ' + esc(qq.topic) : ''}</div><div class="qz-q rich">${R.rich(qq.prompt)}</div>${qq.graph ? R.graph(qq.graph) : ''}
+    frame(`<div class="qz-card done ${g.correct ? 'right' : 'wrong'}"><div class="qz-meta">${esc(R.typeLabel(qq.type))}${qq.topic ? ' · ' + esc(qq.topic) : ''}</div><div class="qz-q rich">${R.rich(qq.prompt, { md: true })}</div>${R.mediaHtml(qq.media)}${qq.graph ? R.graph(qq.graph) : ''}
       <div class="qz-ans locked">${R.answerUi(qq)}</div>
       <div class="fb ${g.correct ? 'ok' : 'no'}"><div class="fb-h">${ic(g.correct ? 'check2' : flags.flagged ? 'flag' : 'x2')}<b>${g.correct ? pick(['Correct!', 'Nice work!', 'Right!', 'That’s it!']) : flags.flagged ? 'Marked wrong: you left the quiz' : flags.timeout ? 'Time’s up' : 'Not quite'}</b></div>
         ${!g.correct ? `<p class="fb-ans">Correct answer: <span class="rich">${R.rich(R.answerText(qq))}</span>${yours ? `<span class="muted"> · you said <span class="rich">${R.rich(yours)}</span></span>` : ''}</p>` : ''}
-        ${g.feedback ? `<p class="fb-exp">${esc(g.feedback)}</p>` : ''}${qq.explanation ? `<p class="fb-exp rich">${R.rich(qq.explanation)}</p>` : ''}</div>
+        ${g.feedback ? `<p class="fb-exp">${esc(g.feedback)}</p>` : ''}${qq.explanation ? `<div class="fb-exp rich">${R.rich(qq.explanation, { md: true })}</div>` : ''}</div>
       <div class="qz-next"><button class="btn primary big" data-next autofocus>${last ? 'See results' : 'Next question'}${ic('chevR', 'sm')}</button></div></div>`);
     markLocked(qq, given, g.correct);
     const nb = $('[data-next]'); if (nb) nb.focus({ preventScroll: true });
@@ -208,8 +211,8 @@ R.addRoute(/^cards\/([0-9a-f-]{36}|due)$/, 'cards', async (c, target) => {
   } catch (e) { return fail(e, 'Couldn’t load cards'); }
   let qrows = {}; try { if (qs.length) (await q(sb.from('recall_review_queue').select('*').in('question_id', qs.map((x) => x.id)))).forEach((r) => { qrows[r.question_id] = r; }); } catch (e) {}
   if (R.route.params[0] !== target) return;
-  if (!qs.length) { c.innerHTML = R.pageHead('Review') + R.emptyHtml('check2', 'All caught up', 'Nothing is due right now. Cards come back here when it’s time.', '<button class="btn" data-go="review">Back to Review</button>'); return; }
-  R.title = target === 'due' ? 'Review' : 'Flashcards: ' + set.title;
+  if (!qs.length) { c.innerHTML = R.pageHead('Flashcards') + R.emptyHtml('check2', 'All caught up', 'Nothing is due right now. Cards come back here when it’s time.', '<button class="btn" data-go="flashcards">Back to Flashcards</button>'); return; }
+  R.title = target === 'due' ? 'Flashcard review' : 'Flashcards: ' + set.title;
   let att; try { att = await R.startAttempt({ setId: set.id, mode: target === 'due' ? 'review' : 'flashcards', total: qs.length }); } catch (e) { return fail(e, 'Couldn’t start'); }
   const st = { i: 0, flipped: false, t0: performance.now(), counts: { 1: 0, 3: 0, 4: 0, 5: 0 }, busy: false };
   R.route.live = true; R.guardPath = location.pathname;
@@ -219,14 +222,14 @@ R.addRoute(/^cards\/([0-9a-f-]{36}|due)$/, 'cards', async (c, target) => {
   const setOf = (x) => R.setById(x.set_id) || {};
   function draw() {
     const x = qs[st.i], ca = x.correct_answer || {};
-    const back = x.type === 'multiple_choice' || x.type === 'typed' || x.type === 'true_false' ? `<div class="fc-ans rich">${R.rich(R.answerText(x))}</div>` : `<div class="qv-pairs">${(ca.pairs || []).map((p) => `<span class="rich">${R.rich(p.left)}</span><span class="arr">→</span><span class="rich">${R.rich(p.right)}</span>`).join('')}</div>`;
+    const back = x.type === 'flashcard' ? `<div class="fc-ans rich">${R.rich(ca.answer, { md: true })}</div>` : x.type === 'multiple_choice' || x.type === 'typed' || x.type === 'true_false' ? `<div class="fc-ans rich">${R.rich(R.answerText(x))}</div>` : `<div class="qv-pairs">${(ca.pairs || []).map((p) => `<span class="rich">${R.rich(p.left)}</span><span class="arr">→</span><span class="rich">${R.rich(p.right)}</span>`).join('')}</div>`;
     const front = `${x.type === 'multiple_choice' ? `<ul class="fc-choices">${(x.choices || []).map((ch) => `<li class="rich">${R.rich(ch)}</li>`).join('')}</ul>` : ''}`;
     const nextIv = (qual) => { const n = R.sm2(qrows[x.id] || { ease: 2.5 }, qual); return qual < 3 ? '10 min' : n.interval_days === 1 ? '1 day' : n.interval_days + ' days'; };
     c.innerHTML = `<div class="quiz cards-run">
       <div class="qz-top"><button class="icon-btn" data-quit aria-label="Stop" title="Stop">${ic('x')}</button><div class="qz-prog"><div class="qz-bar"><i style="width:${((st.i + 1) / qs.length) * 100}%"></i></div><span>Card ${st.i + 1} of ${qs.length}${target === 'due' ? ` · ${esc(setOf(x).title || '')}` : ''}</span></div><span class="qz-timer off"></span></div>
       <div class="qz-stage"><button class="fc ${st.flipped ? 'flipped' : ''}" data-flip aria-label="${st.flipped ? 'Answer side' : 'Show answer'}">
-        <span class="fc-inner"><span class="fc-face front"><span class="qz-meta">${esc(x.topic || R.typeLabel(x.type))}</span><span class="qz-q rich">${R.rich(x.prompt)}</span>${x.graph ? R.graph(x.graph) : ''}${front}<span class="fc-hint">${ic('refresh', 'xs')}Click or press Space to flip</span></span>
-        <span class="fc-face back"><span class="qz-meta">Answer</span>${back}${x.explanation ? `<span class="fc-exp rich">${R.rich(x.explanation)}</span>` : ''}</span></span></button>
+        <span class="fc-inner"><span class="fc-face front"><span class="qz-meta">${esc(x.topic || R.typeLabel(x.type))}</span><span class="qz-q rich">${R.rich(x.prompt, { md: true })}</span>${R.mediaHtml(x.media).replace(/<(\/?)div/g, '<$1span').replace(/<(\/?)figure/g, '<$1span')}${x.graph ? R.graph(x.graph) : ''}${front}<span class="fc-hint">${ic('refresh', 'xs')}Click or press Space to flip</span></span>
+        <span class="fc-face back"><span class="qz-meta">Answer</span>${back}${x.explanation ? `<span class="fc-exp rich">${R.rich(x.explanation, { md: true })}</span>` : ''}</span></span></button>
         <div class="rate ${st.flipped ? 'on' : ''}" aria-hidden="${!st.flipped}">${[[1, 'Again', 'again'], [3, 'Hard', 'hard'], [4, 'Good', 'good'], [5, 'Easy', 'easy']].map(([qv, l, k], j) => `<button class="rb ${k}" data-rate="${qv}" ${st.flipped ? '' : 'tabindex="-1"'}><b>${l}</b><span>${nextIv(qv)} · ${j + 1}</span></button>`).join('')}</div></div></div>`;
   }
   async function rate(qual) {
@@ -240,7 +243,7 @@ R.addRoute(/^cards\/([0-9a-f-]{36}|due)$/, 'cards', async (c, target) => {
     R.beep('win');
     c.innerHTML = `<div class="play-start"><div class="ps-card center"><span class="done-ic">${ic('check2', 'lg')}</span><h1>${target === 'due' ? 'Review done' : 'All cards done'}</h1>
       <p class="ps-sub">${qs.length} ${qs.length === 1 ? 'card' : 'cards'} · ${st.counts[4] + st.counts[5]} known well · ${st.counts[1]} to see again soon</p>
-      <div class="ps-acts"><button class="btn" data-go="review">Back to Review</button><button class="btn primary" data-go="">Dashboard</button></div></div></div>`;
+      <div class="ps-acts"><button class="btn" data-go="flashcards">Back to Flashcards</button><button class="btn primary" data-go="">Dashboard</button></div></div></div>`;
   }
   function onKey(e) {
     if (R.layers.length || (e.target.closest && e.target.closest('input, textarea, select'))) return;
@@ -249,7 +252,7 @@ R.addRoute(/^cards\/([0-9a-f-]{36}|due)$/, 'cards', async (c, target) => {
   }
   document.addEventListener('keydown', onKey);
   c.onclick = (e) => {
-    if (e.target.closest('[data-quit]')) return R.backTo(target === 'due' ? 'review' : `sets/${set.id}`);
+    if (e.target.closest('[data-quit]')) return R.backTo(target === 'due' ? 'flashcards' : `sets/${set.id}`);
     if (e.target.closest('[data-flip]')) { st.flipped = !st.flipped; const f = $('.fc'); f.classList.toggle('flipped', st.flipped); $('.rate').classList.toggle('on', st.flipped); $('.rate').setAttribute('aria-hidden', !st.flipped); $$('.rb').forEach((b) => b.tabIndex = st.flipped ? 0 : -1); return; }
     const r = e.target.closest('[data-rate]'); if (r) rate(Number(r.dataset.rate));
   };
@@ -283,15 +286,15 @@ R.addRoute(/^results\/([0-9a-f-]{36}|at\d+)$/, 'result', async (c, id) => {
       <section class="dcard res-score">${ring(sc)}<div class="res-num"><b>${sc}%</b><span>${verdict}</span></div>
         <div class="res-stats"><span><b>${Number(a.score)}/${a.total}</b>correct</span><span><b>${dur ? R.fmtDur(dur) : '—'}</b>time</span><span class="${a.flags_count ? 'flagged' : ''}"><b>${a.flags_count || 0}</b>flagged</span></div></section>
       <section class="dcard"><div class="dcard-h"><h2>Mastery by topic</h2></div><div class="plist">${Object.entries(topics).sort((x, y) => x[1].ok / x[1].n - y[1].ok / y[1].n).map(([t, v]) => { const p = Math.round((v.ok / v.n) * 100); return `<div class="prow"><span class="k wrap">${esc(t)}</span><span class="wbar"><i style="width:${Math.max(3, p)}%;background:${R.masteryColor(p)}"></i></span><b>${p}%</b></div>`; }).join('')}</div>
-        <p class="dsub">${Object.values(topics).some((v) => v.ok < v.n) ? 'Missed topics were added to your weak spots and come back in Review.' : 'No misses. Nice!'}</p></section>
+        <p class="dsub">${Object.values(topics).some((v) => v.ok < v.n) ? 'Missed topics were added to your weak spots, and missed questions come back in Flashcards.' : 'No misses. Nice!'}</p></section>
       <section class="dcard"><div class="dcard-h"><h2>Score over time</h2></div>${history.length > 1 ? sparkline(history.map((x) => Math.round((Number(x.score) / x.total) * 100))) : '<p class="dempty">' + ic('graph', 'sm') + '<span>Take this again to see your progress.</span></p>'}
         <div class="res-pdf" id="res-pdf">${pdfStatus(a, res)}</div></section>
     </div>
     ${answers.length ? `<div class="sec-h">Every question</div>` : ''}
     <div class="res-list">${answers.map((r, i) => { const qq = r.q; const g = r.my_answer; const yours = g == null || g === '' ? (r.flagged ? 'Left the quiz' : 'No answer') : qq.type === 'matching' && typeof g === 'object' ? Object.entries(g).map(([l, v]) => `${l}: ${v || '—'}`).join('; ') : qq.type === 'true_false' ? (g === 'true' ? 'True' : 'False') : String(g);
-      return `<article class="res-q ${r.is_correct ? 'ok' : 'no'}"><span class="rq-ic">${ic(r.is_correct ? 'check' : 'x', 'sm')}</span><div class="rq-b"><div class="rq-h"><span class="qtype">${i + 1}. ${esc(qq.topic || R.typeLabel(qq.type))}</span>${r.flagged ? `<span class="tag bad">${ic('flag', 'xs')}Flagged</span>` : ''}</div><div class="rq-q rich">${R.rich(qq.prompt)}</div>
+      return `<article class="res-q ${r.is_correct ? 'ok' : 'no'}"><span class="rq-ic">${ic(r.is_correct ? 'check' : 'x', 'sm')}</span><div class="rq-b"><div class="rq-h"><span class="qtype">${i + 1}. ${esc(qq.topic || R.typeLabel(qq.type))}</span>${r.flagged ? `<span class="tag bad">${ic('flag', 'xs')}Flagged</span>` : ''}</div><div class="rq-q rich">${R.rich(qq.prompt, { md: true })}</div>${(qq.media || []).length ? `<div class="rq-media">${R.mediaHtml(qq.media)}</div>` : ''}
         ${a.mode === 'flashcards' || a.mode === 'review' ? `<p class="rq-a">Answer: <span class="rich">${R.rich(R.answerText(qq))}</span> · you rated it ${r.is_correct ? 'known' : 'again'}</p>` : `<p class="rq-a">${r.is_correct ? '' : `You: <span class="rich">${R.rich(yours)}</span> · `}Answer: <span class="rich">${R.rich(R.answerText(qq))}</span></p>`}
-        ${!r.is_correct && qq.explanation ? `<p class="rq-e rich">${R.rich(qq.explanation)}</p>` : ''}</div></article>`; }).join('')}</div>
+        ${qq.explanation ? `<div class="rq-e rich">${R.rich(qq.explanation, { md: true })}</div>` : ''}</div></article>`; }).join('')}</div>
     <div class="res-acts"><button class="btn" data-go="sets/${a.set_id}">Back to set</button>${a.mode === 'quiz' ? `<button class="btn primary" data-go="play/${a.set_id}">${ic('refresh', 'sm')}Take it again</button>` : ''}</div>`;
   c.onclick = (e) => { const p = e.target.closest('[data-pdf]'); if (p) return R.openPdf(p.dataset.pdf); if (e.target.closest('[data-mkpdf]')) makePdf(); };
   async function makePdf() {
