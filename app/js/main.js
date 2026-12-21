@@ -48,6 +48,8 @@ function route() {
   R.cleanup && R.cleanup(); R.cleanup = null;
   renderSide();
   const c = $('#content'); c.scrollTop = 0; c.className = 'content view-anim';
+  // Only the first paint of a page fades in. Redraws inside the page (picking an option, editing) must not flash.
+  clearTimeout(route.t); route.t = setTimeout(() => c.classList.remove('view-anim'), 700);
   c.dataset.view = hit.name;
   hit.fn(c, ...m.slice(1));
   document.title = (R.title ? R.title + ' · ' : '') + 'Recall';

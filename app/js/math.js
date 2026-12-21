@@ -12,6 +12,7 @@ function isFormula(tok) {
   if (!core || !/\d/.test(core) && !/[A-Z][a-z]?[A-Z]/.test(core)) return false; // needs a count (H2O) or two elements (NaCl)
   const syms = core.replace(/[()\d]/g, '').match(/[A-Z][a-z]?/g) || [];
   if (!syms.length || syms.some((s) => !ELEMENTS.has(s))) return false;
+  if (!/\d/.test(core) && syms.every((s) => s.length === 1)) return false; // "BC", "CB", "AB" are labels; NaCl, HCl still count
   if (/^[A-Z]\d+$/.test(core) && !/^(H|O|N|C|S|P|F|I)\d$/.test(core)) return false; // "A1", "B12" are not chemistry
   return core.length >= 2;
 }

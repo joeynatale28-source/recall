@@ -352,7 +352,7 @@ async function grade(qq, given) {
   }
   return gradeTyped(qq, given);
 }
-const answerText = (qq) => { const ca = qq.correct_answer || {}; if (qq.type === 'matching') return (ca.pairs || []).map((p) => `${p.left} → ${p.right}`).join('; '); if (qq.type === 'true_false') return String(ca.answer).toLowerCase() === 'true' ? 'True' : 'False'; return String(ca.answer ?? ''); };
+const answerText = (qq) => { const ca = qq.correct_answer || {}; if (qq.type === 'matching') return (ca.pairs || []).map((p) => `${p.left}: ${p.right}`).join('; '); if (qq.type === 'true_false') return String(ca.answer).toLowerCase() === 'true' ? 'True' : 'False'; return String(ca.answer ?? ''); };
 
 // ---------- SM-2 spaced repetition ----------
 // q: 0-5. Again=1, Hard=3, Good=4, Easy=5. Quiz answers count as Good (right) or Again (wrong).
