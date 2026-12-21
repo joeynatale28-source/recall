@@ -1,0 +1,22 @@
+# GitHub Pages publishes the main branch root. This asks Pages to rebuild after every push to main,
+# in case the automatic branch build doesn't start. No secrets: it uses the workflow's own token.
+name: Request Pages build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  pages: write
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request a Pages build of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
+          sleep 20
+          gh api "repos/${{ github.repository }}/pages" --jq '{status, source, build_type, html_url}' || true
+          gh api "repos/${{ github.repository }}/pages/builds/latest" --jq '{status, commit, error}' || true
