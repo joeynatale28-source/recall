@@ -23,7 +23,7 @@ export const tools = [
   opt('get_results', 'Get finished quiz/game/review results (score, total, anti-cheat flags, results PDF in Shelf). Optionally for one set.', object({ set_id: str, limit: { type: 'number' } }), 'read'),
   opt('get_weak_spots', 'Get weak topics, lowest mastery first. Optionally filter by class.', object({ class: str, limit: { type: 'number' } }), 'read'),
   opt('create_set', 'Create a practice set. It is saved as a draft: Joey reviews and approves every question in Recall before it can be taken. Practice only, never graded work.', object({ title: str, class: str, unit: str, questions: { type: 'array', items: question } }, ['title', 'class', 'questions']), 'write'),
-  opt('delete_set', 'Delete a set that an assistant created. Sets Joey made himself cannot be deleted here.', object({ set_id: str }, ['set_id']), 'delete'),
+  opt('delete_set', 'Delete a set that an assistant created. Sets made in Recall itself cannot be deleted here.', object({ set_id: str }, ['set_id']), 'delete'),
 ];
 const publicTool = ({ permission, ...rest }) => rest;
 export function availableTools(grant) {
