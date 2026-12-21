@@ -674,7 +674,7 @@ a.btn { text-decoration: none; }
 /* Section headers: label and its button on one line, the button's text lined up with the card edge */
 .sec-h { min-height: 32px; margin: 22px 0 10px; font-size: 13px; }
 .sec-h:first-child { margin-top: 4px; }
-.sec-h .btn.ghost { margin-right: -10px; }
+.sec-h .btn.ghost { margin-right: 0; }
 
 /* Empty states: compact and centred in the page, never a full-width slab */
 .content > .dcard.empty-card, #sets-body > .dcard.empty-card { width: 100%; max-width: 560px; margin: 32px auto 0; }
