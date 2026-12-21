@@ -73,7 +73,7 @@ function fonts() {
 // ---------- Drawing ----------
 const hex = (h) => { const n = parseInt(String(h || '#888').replace('#', ''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const INK = [28, 28, 30], MUTED = [110, 110, 118], LINE = [226, 226, 230], SOFT = [246, 246, 248], ACCENT = [76, 141, 255], OK = [52, 168, 83], BAD = [229, 83, 75];
-const mastery = (p) => (p >= 80 ? [52, 168, 83] : p >= 60 ? [224, 174, 87] : [229, 83, 75]);
+const mastery = (p) => (p >= 80 ? [52, 168, 83] : p >= 50 ? [224, 174, 87] : [229, 83, 75]);
 
 async function buildPdf({ attempt: a, set, answers, topics, history }) {
   const [reg, bold] = await fonts();

@@ -16,10 +16,10 @@ function setCard(s) {
   const la = lastAttempt(s.id), sc = scoreOf(la), draft = s.status !== 'approved';
   const test = s.test_at ? R.daysUntil(s.test_at) : null;
   return `<button class="set-card" data-go="${draft ? `sets/${s.id}/edit` : `sets/${s.id}`}" style="--c:${R.classColor(s.class_name)}">
-    <span class="sc-top"><span class="sc-class">${R.classDot(s.class_name)}<span class="ell">${esc(s.class_name || 'No class')}</span></span>${draft ? '<span class="tag">Draft</span>' : test != null && test >= 0 ? `<span class="tag warn">${test === 0 ? 'Test today' : test === 1 ? 'Test tomorrow' : `Test in ${test} days`}</span>` : ''}</span>
+    <span class="sc-top"><span class="sc-class">${R.classDot(s.class_name)}<span>${esc(s.class_name || 'No class')}</span></span>${draft ? '<span class="tag">Draft</span>' : test != null && test >= 0 ? `<span class="tag warn">${test === 0 ? 'Test today' : test === 1 ? 'Test tomorrow' : `Test in ${test} days`}</span>` : ''}</span>
     <b class="sc-title">${esc(s.title)}</b>
-    <span class="sc-meta ell">${esc(setMeta(s))}</span>
-    <span class="sc-foot">${sc != null ? `<span class="sc-score"><span class="mini-meter"><i style="width:${sc}%"></i></span>${sc}%</span><span class="sc-when">${R.fmtAgo(la.finished_at)}</span>` : `<span class="sc-when">${draft ? 'Needs your review' : 'Not practiced yet'}</span>`}</span>
+    <span class="sc-meta">${setMeta(s).split(' · ').map((x) => `<span class="nw">${esc(x)}</span>`).join(' · ')}</span>
+    <span class="sc-foot">${sc != null ? `<span class="sc-score"><span class="mini-meter"><i style="width:${Math.max(3, sc)}%;background:${masteryColor(sc)}"></i></span>${sc}%</span><span class="sc-when">${R.fmtAgo(la.finished_at)}</span>` : `<span class="sc-when">${draft ? 'Needs your review' : 'Not practiced yet'}</span>`}</span>
   </button>`;
 }
 R.setCard = setCard;
@@ -30,8 +30,8 @@ function testRow(t) {
   const when = d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d < 0 ? 'Yesterday' : R.fmtDay(t.starts_at);
   const sess = S.sessions.filter((x) => x.daylight_test_uid === t.uid);
   return `<div class="trow"><span class="tdate"><b>${new Date(t.starts_at).getDate()}</b><span>${new Date(t.starts_at).toLocaleDateString([], { month: 'short' })}</span></span>
-    <span class="tmain"><b class="ell" title="${esc(t.title)}">${esc(t.title)}</b><span class="ell">${esc(when)}${t.all_day ? '' : ' · ' + R.fmtTime(t.starts_at)}${s ? ` · ${esc(s.title)}` : ''}${sess.length ? ` · ${sess.length} study ${sess.length === 1 ? 'session' : 'sessions'}` : ''}</span></span>
-    <button class="btn sm ${s ? '' : 'primary'}" data-study="${esc(t.uid)}">${ic('sparkle', 'sm')}${s ? 'Study' : 'Study with Recall'}</button></div>`;
+    <span class="tmain"><b>${esc(t.title)}</b><span>${esc(when)}${t.all_day ? '' : ' · ' + R.fmtTime(t.starts_at)}${s ? ` · ${esc(s.title)}` : ''}${sess.length ? ` · ${sess.length} study ${sess.length === 1 ? 'session' : 'sessions'}` : ''}</span></span>
+    <button class="btn ${s ? 'ghost' : 'primary'}" data-study="${esc(t.uid)}">${ic('sparkle', 'sm')}${s ? 'Study' : 'Study with Recall'}</button></div>`;
 }
 function studyTest(uid, opts) {
   const t = S.tests.find((x) => x.uid === uid); if (!t) return;
@@ -80,16 +80,16 @@ R.addRoute(/^$/, 'dashboard', (c) => {
   const upcoming = card('Upcoming tests', tests.length ? `<div class="tlist">${tests.map(testRow).join('')}</div>` : `<p class="dempty">${ic('cal', 'sm')}<span>No tests or quizzes on your Hungary Creek MS calendar in the next 30 days.</span></p>`,
     `<a class="btn sm ghost" href="${DAYLIGHT}" target="_blank" rel="noopener">Daylight${ic('ext', 'xs')}</a>`, 'c-tests');
   const weak = S.weak.filter((w) => w.misses > 0).slice(0, 5);
-  const weakCard = card('Weak spots', weak.length ? `<div class="wlist">${weak.map((w) => `<div class="wrow"><span class="wmain"><b class="ell">${esc(w.topic)}</b><span class="ell">${R.classDot(w.class_name)}${esc(w.class_name)} · missed ${w.misses} of ${w.attempts}</span></span><span class="wbar" title="${Math.round(w.mastery)}% mastery"><i style="width:${Math.max(3, Math.round(w.mastery))}%;background:${masteryColor(w.mastery)}"></i></span><button class="btn sm" data-weak="${esc(w.class_name)}|${esc(w.topic)}">Practice</button></div>`).join('')}</div>`
+  const weakCard = card('Weak spots', weak.length ? `<div class="wlist">${weak.map((w) => `<div class="wrow"><span class="wmain"><b>${esc(w.topic)}</b><span>${R.classDot(w.class_name)}${esc(w.class_name)} · <span class="nw">missed ${w.misses} of ${w.attempts}</span></span></span><span class="wbar" title="${Math.round(w.mastery)}% mastery"><i style="width:${Math.max(3, Math.round(w.mastery))}%;background:${masteryColor(w.mastery)}"></i></span><button class="btn sm ghost" data-weak="${esc(w.class_name)}|${esc(w.topic)}">Practice</button></div>`).join('')}</div>`
     : `<p class="dempty">${ic('target', 'sm')}<span>Topics you miss show up here after a quiz, with a quick way to practice them.</span></p>`, '', 'c-weak');
   const byClass = {}; S.attempts.filter((a) => a.finished_at && a.total).forEach((a) => { const st0 = R.setById(a.set_id); if (!st0) return; const k = st0.class_name || 'Other'; (byClass[k] = byClass[k] || []).push(Number(a.score) / a.total); });
   const prog = Object.entries(byClass).map(([k, v]) => ({ k, n: v.length, p: Math.round(v.slice(0, 10).reduce((x, y) => x + y, 0) / Math.min(10, v.length) * 100) })).sort((a, b) => b.n - a.n).slice(0, 6);
-  const progCard = card('Progress by class', prog.length ? `<div class="plist">${prog.map((x) => `<div class="prow"><span class="k">${R.classDot(x.k)}<span class="ell">${esc(x.k)}</span></span><span class="wbar" title="Average of your last ${Math.min(10, x.n)} scores"><i style="width:${Math.max(3, x.p)}%;background:${masteryColor(x.p)}"></i></span><b>${x.p}%</b></div>`).join('')}</div><p class="dsub">Average accuracy over your last 10 sessions in each class.</p>`
+  const progCard = card('Progress by class', prog.length ? `<div class="plist">${prog.map((x) => `<div class="prow"><span class="k">${R.classDot(x.k)}<span>${esc(x.k)}</span></span><span class="wbar" title="Average of your last ${Math.min(10, x.n)} scores"><i style="width:${Math.max(3, x.p)}%;background:${masteryColor(x.p)}"></i></span><b>${x.p}%</b></div>`).join('')}</div><p class="dsub">Average accuracy over your last 10 sessions in each class.</p>`
     : `<p class="dempty">${ic('results', 'sm')}<span>Your accuracy for each class shows up here once you’ve practiced.</span></p>`, '', 'c-prog');
   const sets = `<section class="dsec"><div class="sec-h"><span>Recent sets</span><span class="grow"></span>${S.sets.length ? '<button class="btn sm ghost" data-go="sets">See all</button>' : ''}</div>
     ${recent.length ? `<div class="set-grid">${recent.map(setCard).join('')}</div>` : `<div class="dcard empty-card">${emptyHtml('sets', 'No study sets yet', 'Make one from your class notes in Shelf, from pasted notes, or from just a topic.', '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + 'New set</button>')}</div>`}</section>`;
-  c.innerHTML = `${R.pageHead(`${greet()}${first ? ', ' + first : ''}`, new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>')}
-    <div class="dash">${review}${streak}${upcoming}${weakCard}${progCard}</div>${sets}`;
+  c.innerHTML = `<div class="dash-page">${R.pageHead(`${greet()}${first ? ', ' + first : ''}`, new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>')}
+    <div class="dash" id="dash">${review}${streak}${upcoming}${weakCard}${progCard}</div>${sets}</div>`;
   R.title = 'Dashboard';
   c.onclick = (e) => {
     const st2 = e.target.closest('[data-study]'); if (st2) return studyTest(st2.dataset.study);
