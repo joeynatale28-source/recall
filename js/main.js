@@ -29,7 +29,7 @@ const OAUTH_KEY = 'recall.oauthConsent';
 const curPath = () => decodeURIComponent(location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : location.pathname.replace(/^\//, '')).replace(/\/+$/, '');
 const ROUTES = R.ROUTES;
 R.route = { name: 'dashboard', params: [] };
-R.guard = null; // a running quiz or game asks before you leave it
+R.guard = null; // a running quiz asks before you leave it
 function go(path, opts = {}) {
   const target = BASE + String(path || '').replace(/^\/+/, '');
   const leave = () => { R.guard = null; if (opts.replace) history.replaceState(null, '', target); else if (location.pathname + location.search !== target) history.pushState(null, '', target); route(); };
@@ -39,7 +39,7 @@ function go(path, opts = {}) {
 R.go = go;
 // Draws another route's page into the content area without changing the address (the /settings deep link uses it).
 R.renderRoute = (path, c) => { for (const r of ROUTES) { const mm = path.match(r.re); if (mm) { c.dataset.view = r.name; return r.fn(c, ...mm.slice(1)); } } };
-R.backTo = (fallback) => go(R.route.from != null && !/^(game|play|cards)\//.test(R.route.from) ? R.route.from : fallback);
+R.backTo = (fallback) => go(R.route.from != null && !/^(play|cards)\//.test(R.route.from) ? R.route.from : fallback);
 function route() {
   closeMenu(); R.dropMenus();
   document.body.classList.remove('side-open');
@@ -47,9 +47,9 @@ function route() {
   let hit = null, m = null;
   for (const r of ROUTES) { m = p.match(r.re); if (m) { hit = r; break; } }
   if (!hit) { history.replaceState(null, '', BASE); return route(); }
-  // Remember where a page was opened from, so Back and Quit go there (Games → a game → Back returns to Games).
-  const prev = R.route || {}, live = /^(game|play|cards)$/.test(hit.name) || /^(game|play|cards)\//.test(p);
-  const from = prev.path == null ? null : prev.path === p || (live && /^(game|play|cards)\//.test(prev.path)) ? prev.from : prev.path;
+  // Remember where a page was opened from, so Back and Quit go there (Quiz → a quiz → Quit returns to Quiz).
+  const prev = R.route || {}, live = /^(play|cards)$/.test(hit.name) || /^(play|cards)\//.test(p);
+  const from = prev.path == null ? null : prev.path === p || (live && /^(play|cards)\//.test(prev.path)) ? prev.from : prev.path;
   R.route = { name: hit.name, params: m.slice(1), path: p, from };
   R.cleanup && R.cleanup(); R.cleanup = null;
   // Toasts from the page being left go with it; one raised by the action that navigated ("Set approved") stays.
@@ -59,7 +59,7 @@ function route() {
   // Only the first paint of a page fades in. Redraws inside the page (picking an option, editing) must not flash.
   clearTimeout(route.t); route.t = setTimeout(() => c.classList.remove('view-anim'), 700);
   c.dataset.view = hit.name;
-  const TITLES = { dashboard: 'Dashboard', sets: 'My Sets', quiz: 'Quiz', games: 'Games', review: 'Review', results: 'Results', settings: 'Dashboard', play: 'Quiz', cards: 'Review', game: 'Games', create: 'New study set', study: 'Study' };
+  const TITLES = { dashboard: 'Dashboard', sets: 'My Sets', quiz: 'Quiz', flashcards: 'Flashcards', notes: 'Notes', note: 'Notes', results: 'Results', settings: 'Dashboard', play: 'Quiz', cards: 'Flashcards', study: 'Study' };
   R.title = ''; renderToolbar(TITLES[hit.name] || 'Recall');
   hit.fn(c, ...m.slice(1));
   document.title = (R.title ? R.title + ' · ' : '') + 'Recall';
@@ -106,13 +106,13 @@ function setRail(on) {
 }
 // Sidebar groups (Daylight's): the main pages, then Practice, then your classes, then Settings above the profile.
 const NAV = [['dashboard', 'Dashboard', 'home', ''], ['sets', 'My Sets', 'sets', 'sets'], ['results', 'Results', 'results', 'results']];
-const NAV_PRACTICE = [['quiz', 'Quiz', 'quiz', 'quiz'], ['games', 'Games', 'games', 'games'], ['review', 'Review', 'review', 'review']];
-const NAV_OF = { set: 'sets', edit: 'sets', create: 'sets', play: 'quiz', game: 'games', cards: 'review', result: 'results' };
+const NAV_PRACTICE = [['quiz', 'Quiz', 'quiz', 'quiz'], ['flashcards', 'Flashcards', 'cards', 'flashcards'], ['notes', 'Notes', 'doc', 'notes']];
+const NAV_OF = { set: 'sets', edit: 'sets', play: 'quiz', cards: 'flashcards', note: 'notes', result: 'results' };
 function renderSide() {
   const rail = railOn(); document.documentElement.classList.toggle('side-rail', rail);
   const setOpen = R.settingsOpen && R.settingsOpen();
   const cur = setOpen ? 'settings' : NAV_OF[R.route.name] || R.route.name;
-  const nav = ([key, label, icon, path]) => { const sel = cur === key; const badge = key === 'review' && S.due ? `<span class="count due" aria-label="${S.due} due">${S.due > 99 ? '99+' : S.due}</span>` : ''; return `<button class="nav side-row ${sel ? 'sel' : ''}" data-go="${path}" title="${label}" ${sel ? 'aria-current="page"' : ''}>${ic(icon)}<span class="lbl">${label}</span>${badge}</button>`; };
+  const nav = ([key, label, icon, path]) => { const sel = cur === key; const badge = key === 'flashcards' && S.due ? `<span class="count due" aria-label="${S.due} due">${S.due > 99 ? '99+' : S.due}</span>` : ''; return `<button class="nav side-row ${sel ? 'sel' : ''}" data-go="${path}" title="${label}" ${sel ? 'aria-current="page"' : ''}>${ic(icon)}<span class="lbl">${label}</span>${badge}</button>`; };
   // Classes: every class that has a set, with how many, like Daylight's calendar list. Opens My Sets filtered to it.
   const counts = {}; S.sets.forEach((x) => { if (x.class_name) counts[x.class_name] = (counts[x.class_name] || 0) + 1; });
   const classes = Object.keys(counts).sort((x, y) => x.localeCompare(y));
@@ -123,11 +123,11 @@ function renderSide() {
         <button class="brand-home" data-go="" aria-label="Recall: Dashboard" title="Dashboard"><span class="logo-tile" aria-hidden="true"><img class="mk-d" src="assets/recall-mark-dark-128.png" alt=""><img class="mk-l" src="assets/recall-mark-light-128.png" alt=""></span><span class="brand-text"><span class="brand-name">Recall</span><span class="brand-sub">Study and practice</span></span></button>
         <button class="icon-btn side-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" title="Collapse sidebar">${ic('collapse', 'sm')}</button>
       </div>
-      <button class="create-pill${R.route.name === 'create' ? ' on' : ''}" data-act="new-menu" aria-haspopup="menu" aria-label="New" title="New">${ic('plus')}<span class="create-label">New</span><span class="create-chev" aria-hidden="true">${ic('chevD', 'xs')}</span></button>
+      <button class="create-pill" data-act="new-menu" aria-haspopup="menu" aria-label="New" title="New">${ic('plus')}<span class="create-label">New</span><span class="create-chev" aria-hidden="true">${ic('chevD', 'xs')}</span></button>
     </div>
     <nav class="side-scroll" aria-label="Sections">
       ${NAV.map(nav).join('')}
-      <div class="side-sec"><div class="side-sec-h">Practice</div>${NAV_PRACTICE.map(nav).join('')}</div>
+      <div class="side-sec"><div class="side-sec-h">Study</div>${NAV_PRACTICE.map(nav).join('')}</div>
       ${classes.length ? `<div class="side-sec"><div class="side-sec-h">Classes</div>${classes.map((k) => `<button class="side-row cls-row ${selCls === k ? 'sel' : ''}" data-act="class" data-cls="${esc(k)}" title="${esc(k)}"><span class="cls-dot" style="--c:${R.classColor(k)}"></span><span class="lbl">${esc(k)}</span><span class="count">${counts[k]}</span></button>`).join('')}</div>` : ''}
     </nav>
     <div class="side-bottom">
@@ -149,14 +149,11 @@ const ACT = {
   search: () => { const i = $('#tb-q'); if (i) i.focus(); },
   profile: (b) => openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true }, { label: 'Settings', icon: 'gear', run: () => R.openSettings() }, { label: 'Log out', icon: 'signout', danger: true, run: signOut }], { beside: true }),
   'new-menu': (b) => openMenu(b, [
-    { head: 'New study set' },
-    { label: 'From a Shelf folder', icon: 'drive', run: () => go('create?source=shelf') },
-    { label: 'Paste or upload notes', icon: 'paste', run: () => go('create?source=paste') },
-    { label: 'Just a topic', icon: 'bulb', run: () => go('create?source=topic') },
-    { label: 'Write my own questions', icon: 'pencil', run: () => go('create?source=manual') },
-    { sep: true },
+    { head: 'New' },
+    { label: 'Make a set with Muse', icon: 'sparkle', run: () => R.museDialog && R.museDialog() },
     { label: 'Schedule a study session', icon: 'calPlus', run: () => R.scheduleDialog && R.scheduleDialog() },
   ], { besideTop: true }),
+  muse: () => { document.body.classList.remove('side-open'); R.museDialog(); },
   reload: () => location.reload(),
 };
 R.ACT = ACT;
@@ -219,7 +216,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       <p class="oc-redirect">Requesting app: ${esc(host)}</p>
       <div class="oc-account">${R.meAv('s40')}<span><small>Signed in as</small><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></span></div>
       <p class="oc-allow">This will allow ${esc(name)} to</p>
-      <div class="oc-perms">${sw('read', 'Read my study sets and results', 'See your sets, questions, results and weak spots.')}${sw('write', 'Create study sets', 'Make new study sets as drafts. You review and approve every question in Recall before anything starts.')}${sw('del', 'Delete study sets', 'Delete sets that this connection made. Sets you made in Recall can’t be deleted.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
+      <div class="oc-perms">${sw('read', 'Read my study sets and results', 'See your sets, questions, flashcards, notes, results and weak spots.')}${sw('write', 'Create and edit study sets', 'Make and change sets, questions, flashcards, notes, images and videos. It can never take a quiz or change your scores.')}${sw('del', 'Delete study sets', 'Delete sets, questions, flashcards and notes.', ' <span class="oc-sensitive">Sensitive</span>')}</div>
       <p class="oc-summary" id="oc-sum"></p><div class="err" id="oc-err" role="alert"></div>
       <p class="oc-foot">You can disconnect ${esc(name)} from your Recall account at any time in Settings → Connections.</p>`,
     foot: '<button class="btn ghost" data-deny>Cancel</button><button class="btn primary" data-allow>Allow access</button>',
@@ -228,7 +225,7 @@ function consentPopup({ name, host, cid, pref, onAllow, onDeny, onDone }) {
       const allow = dl.querySelector('[data-allow]'), deny = dl.querySelector('[data-deny]'), err = dl.querySelector('#oc-err');
       const sync = () => {
         dl.querySelectorAll('[data-p]').forEach((b) => { b.classList.toggle('on', perm[b.dataset.p]); b.setAttribute('aria-checked', perm[b.dataset.p]); });
-        const allowed = [perm.read && 'see your study sets, results and weak spots', perm.write && 'create new study sets as drafts', perm.del && 'delete the sets it made'].filter(Boolean);
+        const allowed = [perm.read && 'see your study sets, results and weak spots', perm.write && 'create and edit sets, questions, flashcards and notes', perm.del && 'delete them'].filter(Boolean);
         dl.querySelector('#oc-sum').textContent = allowed.length ? `If you allow access, ${name} can ${allowed.join(', and ')}.` : 'No access is selected. Turn on Read to let this connection use Recall.';
         allow.disabled = !perm.read;
       };
@@ -337,7 +334,7 @@ function authArt() {
       <div class="auth-art-top"><p class="auth-art-label">Question 4 of 12</p><span class="auth-art-prog"><i style="width:34%"></i></span></div>
       <p class="auth-art-q">Which is the formula for aluminum oxide?</p>${opts}
       <p class="auth-art-label">Mastery</p><div class="auth-art-bars">${bars}</div></div></div>
-    <p class="auth-art-tag"><b>Practice that sticks.</b><span>Quizzes, games and reviews made from your own class notes. One account with Daylight and Shelf.</span></p></div>`;
+    <p class="auth-art-tag"><b>Practice that sticks.</b><span>Quizzes, flashcards and notes for every class, with full results. One account with Daylight and Shelf.</span></p></div>`;
 }
 function authPill(id, label, input, eye) {
   return `<div class="auth-field"><div class="auth-pill" data-pill-for="${id}"><label class="auth-pill-label" for="${id}">${label}</label>${input}${eye ? `<button type="button" class="auth-eye" data-eye="${id}" aria-label="Show password" title="Show password">${ic('eye')}</button>` : ''}</div></div>`;
@@ -438,7 +435,7 @@ function showBoot() {
 }
 function clearData() {
   R.stopProfileSync && R.stopProfileSync();
-  Object.assign(S, { me: { id: null, email: '', name: '', avatarUrl: null }, meta: {}, sets: [], qcount: {}, attempts: [], results: [], weak: [], due: 0, dueList: [], tests: [], sessions: [], usage: null, loaded: false });
+  Object.assign(S, { me: { id: null, email: '', name: '', avatarUrl: null }, meta: {}, sets: [], qcount: {}, ccount: {}, notes: [], attempts: [], results: [], weak: [], due: 0, dueList: [], tests: [], sessions: [], loaded: false });
   $('#side').innerHTML = ''; $('#content').innerHTML = '';
 }
 // One loading screen for the whole start: the page paints once, with real data, in its final place.
@@ -449,7 +446,7 @@ async function enterApp(user) {
   S.me = { id: user.id, email: user.email || '', name: '' }; S.meta = user.user_metadata || {}; R.applyProfile();
   if (!recovering()) { showBoot(); hideAuth(true); }
   const after = sessionStorage.getItem('recall.after'); if (after != null) { sessionStorage.removeItem('recall.after'); }
-  if (location.search && !/[?&](source|set|test|event|session|class|topic)=/.test(location.search)) history.replaceState(null, '', location.pathname);
+  if (location.search && !/[?&](set|test|event|session|class|topic)=/.test(location.search)) history.replaceState(null, '', location.pathname);
   if (after) history.replaceState(null, '', BASE + after);
   try { await Promise.all([R.loadAll(), R.loadTests()]); }
   catch (e) {
@@ -466,6 +463,22 @@ async function enterApp(user) {
   if (!asked) setTimeout(maybeAskConnected, 1200);
   setInterval(() => { if (S.me.id && document.visibilityState === 'visible' && !R.guard) R.refreshDue().then(renderSide); }, 5 * 60 * 1000);
 }
+// The profile (name, photo, email) is the shared account's. A change made in Daylight or Shelf shows up here as soon as
+// you come back to Recall: the account is read fresh from the server whenever the tab is shown again, and every minute.
+let profT = 0;
+async function refreshProfile() {
+  if (!S.me.id || Date.now() - profT < 5000) return; profT = Date.now();
+  try {
+    const { data, error } = await sb.auth.getUser(); if (error || !data || !data.user || data.user.id !== S.me.id) return;
+    const before = JSON.stringify([S.me.name, S.me.avatarUrl, S.me.email]);
+    S.meta = data.user.user_metadata || {}; S.me.email = data.user.email || S.me.email; R.applyProfile();
+    if (JSON.stringify([S.me.name, S.me.avatarUrl, S.me.email]) !== before) { renderSide(); if (!R.guard && !(R.settingsOpen && R.settingsOpen())) R.rerender(); }
+  } catch (e) {}
+}
+R.refreshProfile = refreshProfile;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshProfile(); });
+addEventListener('focus', refreshProfile);
+setInterval(() => { if (document.visibilityState === 'visible') refreshProfile(); }, 60 * 1000);
 function onAuth(ev, session) {
   if (ev === 'PASSWORD_RECOVERY') { hideBoot(); return showAuth('newpw'); }
   if (session && session.user) { if (ev !== 'TOKEN_REFRESHED') enterApp(session.user); return; }
@@ -475,6 +488,9 @@ function onAuth(ev, session) {
     if (wasIn) { history.replaceState(null, '', BASE); toast('Signed out'); }
   }
 }
+// Pictures and videos stored in Recall's private bucket get a short-lived signed link whenever they appear on screen.
+{ let t = 0; const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { R.hydrateMedia($('#content')); R.hydrateMedia($('#layer')); }, 30); });
+  mo.observe($('#content'), { childList: true, subtree: true }); mo.observe($('#layer'), { childList: true, subtree: true }); }
 R.applyTheme();
 sb.auth.onAuthStateChange((ev, session) => { setTimeout(() => onAuth(ev, session), 0); });
 })();

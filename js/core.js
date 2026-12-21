@@ -147,20 +147,6 @@ const errMsg = (e) => { const m = (e && (e.message || e.error_description || e.e
 const fail = (e, what) => { console.warn(what, e); toast(`${what ? what + ': ' : ''}${errMsg(e)}`); };
 async function q(p) { const { data, error } = await p; if (error) throw error; return data; }
 async function authHeaders() { const { data } = await sb.auth.getSession(); const t = data && data.session && data.session.access_token; return { apikey: SB_KEY, Authorization: 'Bearer ' + (t || SB_KEY) }; }
-// AI (question writing and grading typed answers only) runs in the recall-ai Edge Function, where the key lives.
-async function ai(body) {
-  const r = await fetch(`${SB_URL}/functions/v1/recall-ai`, { method: 'POST', headers: { ...(await authHeaders()), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  let j = null; try { j = await r.json(); } catch (e) {}
-  if (!r.ok || !j || j.error) throw new Error((j && j.error) || `AI request failed (${r.status})`);
-  return j;
-}
-let AI_STATUS = null;
-async function aiStatus(force) {
-  if (AI_STATUS && !force) return AI_STATUS;
-  try { const r = await fetch(`${SB_URL}/functions/v1/recall-ai`, { headers: { apikey: SB_KEY } }); AI_STATUS = await r.json(); } catch (e) { AI_STATUS = { ok: false, ai_key_configured: null }; }
-  return AI_STATUS;
-}
-
 // ---------- State ----------
 const SET_KEY = 'recall.settings.v1';
 const DEF = { theme: 'system', anti_cheat: true, timer_default_seconds: 0, sound: true };
@@ -168,7 +154,7 @@ function loadLocal() { try { return { ...DEF, ...JSON.parse(localStorage.getItem
 const S = {
   me: { id: null, email: '', name: '', avatarUrl: null }, meta: {},
   cfg: loadLocal(),
-  sets: [], qcount: {}, attempts: [], results: [], weak: [], due: 0, dueList: [], tests: [], sessions: [], usage: null,
+  sets: [], qcount: {}, ccount: {}, notes: [], attempts: [], results: [], weak: [], due: 0, dueList: [], tests: [], sessions: [],
   loaded: false,
 };
 function saveLocal() { try { localStorage.setItem(SET_KEY, JSON.stringify(S.cfg)); } catch (e) {} }
@@ -298,7 +284,7 @@ function beep(kind) {
 
 // ---------- Answer checking ----------
 // Typed answers are graded for accuracy only: same value in another form counts (1/2 = 0.5 = 50%), small typos in words
-// count, capitals/spaces/punctuation never matter. Anything still unclear goes to the AI grader (recall-ai, "grade").
+// count, capitals/spaces/punctuation never matter. Grading happens here in the browser: Recall has no AI inside it.
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\$|\\[a-z]+\{?|[{}]/g, ' ').replace(/[^a-z0-9.\-/+%^]+/g, ' ').replace(/\s+/g, ' ').trim();
 function numVal(s) {
   let t = String(s ?? '').trim().toLowerCase().replace(/,/g, '').replace(/\s+/g, ' ').replace(/^\$|\$$/g, '');
@@ -317,33 +303,25 @@ function lev(a, b) {
   for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
   return prev[b.length];
 }
-// Returns true, false, or null (not sure: ask the AI grader)
+// Returns true or false. The assistant that writes a question lists other accepted answers in correct_answer.accepted.
 function localGrade(given, answers) {
   const g = norm(given); if (!g) return false;
   const gn = numVal(given);
-  let unsure = false;
   for (const a of answers.filter((x) => x != null && String(x).trim())) {
     const an = norm(a);
     if (g === an || g.replace(/ /g, '') === an.replace(/ /g, '')) return true;
     const av = numVal(a);
     if (!isNaN(av) && !isNaN(gn)) { if (Math.abs(av - gn) <= Math.max(1e-9, Math.abs(av) * 1e-6)) return true; continue; }
-    if (!isNaN(av) || !isNaN(gn)) { unsure = unsure || /[a-z]/.test(g); continue; }
+    if (!isNaN(av) || !isNaN(gn)) continue;
     const tol = an.length >= 12 ? 2 : an.length >= 5 ? 1 : 0;
     if (tol && lev(g, an) <= tol) return true;
     const articles = (s) => s.replace(/\b(the|a|an|el|la|los|las|un|una)\b/g, '').replace(/\s+/g, ' ').trim();
     if (articles(g) && articles(g) === articles(an)) return true;
-    if (g.length > 2) unsure = true;
   }
-  return unsure ? null : false;
+  return false;
 }
 const qAnswers = (qq) => [qq.correct_answer && qq.correct_answer.answer, ...((qq.correct_answer && qq.correct_answer.accepted) || [])].filter((x) => x != null && x !== '');
-async function gradeTyped(qq, given) {
-  const answers = qAnswers(qq);
-  const l = localGrade(given, answers);
-  if (l !== null) return { correct: l, by: 'local' };
-  try { const r = await ai({ action: 'grade', prompt: qq.prompt, answer: answers[0] || '', accepted: answers.slice(1), given }); return { correct: !!r.correct, feedback: r.feedback || '', by: 'ai' }; }
-  catch (e) { return { correct: false, by: 'local', note: 'Checked without AI: ' + errMsg(e) }; }
-}
+async function gradeTyped(qq, given) { return { correct: localGrade(given, qAnswers(qq)), by: 'local' }; }
 // Grade any question type. `given` is the raw answer: choice text, "true"/"false", typed text, or for matching an object {left: right}.
 async function grade(qq, given) {
   const ca = qq.correct_answer || {};
@@ -386,21 +364,22 @@ async function schedule(qq, quality) {
 // ---------- Data ----------
 async function loadAll() {
   const uid = S.me.id;
-  const [sets, qrows, attempts, results, weak, due, cfg, usage] = await Promise.all([
+  const [sets, qrows, notes, attempts, results, weak, due, cfg] = await Promise.all([
     q(sb.from('recall_sets').select('*').neq('status', 'archived').order('updated_at', { ascending: false })),
-    q(sb.from('recall_questions').select('set_id')),
+    q(sb.from('recall_questions').select('set_id,type')),
+    q(sb.from('recall_notes').select('id,title,class_name,set_id,position,updated_at,created_at').order('updated_at', { ascending: false })).catch(() => []),
     q(sb.from('recall_attempts').select('*').order('started_at', { ascending: false }).limit(400)),
     q(sb.from('recall_results').select('*').order('created_at', { ascending: false }).limit(200)),
     q(sb.from('recall_weak_spots').select('*').order('mastery', { ascending: true })),
     q(sb.from('recall_review_queue').select('question_id,due_at').lte('due_at', endOfToday())),
     q(sb.from('recall_settings').select('*').maybeSingle()),
-    Promise.resolve(sb.from('shelf_storage_usage').select('bytes,quota').eq('user_id', uid).maybeSingle()).then((r) => (r && !r.error ? r.data : null), () => null),
   ]);
   if (S.me.id !== uid) return false;
-  S.sets = sets || []; S.qcount = {}; (qrows || []).forEach((r) => { S.qcount[r.set_id] = (S.qcount[r.set_id] || 0) + 1; });
+  S.sets = sets || []; S.qcount = {}; S.ccount = {};
+  (qrows || []).forEach((r) => { const m = r.type === 'flashcard' ? S.ccount : S.qcount; m[r.set_id] = (m[r.set_id] || 0) + 1; });
+  S.notes = notes || [];
   S.attempts = attempts || []; S.results = results || []; S.weak = weak || []; S.dueList = due || []; S.due = S.dueList.length;
   if (cfg) { S.cfg = { ...DEF, theme: cfg.theme, anti_cheat: cfg.anti_cheat, timer_default_seconds: cfg.timer_default_seconds, sound: cfg.sound }; saveLocal(); applyTheme(); }
-  S.usage = usage ? { bytes: Number(usage.bytes) || 0, quota: Number(usage.quota) || 15 * GB } : null;
   S.loaded = true;
   return true;
 }
@@ -509,7 +488,7 @@ Object.assign(R, {
   ROUTES, addRoute: (re, name, fn) => ROUTES.push({ re, name, fn }),
   $, $$, esc, pl, KB, MB, GB, sleep, fmtSize, fmtDate, fmtTime, fmtDay, fmtAgo, fmtDur, daysUntil, initials, pct, shuffle, uuid, calmMotion,
   P, ic, folderIc, CLASSES, classInfo, classColor, classDot,
-  SB_URL, SB_KEY, MISSING, sb, errMsg, fail, q, authHeaders, ai, aiStatus,
+  SB_URL, SB_KEY, MISSING, sb, errMsg, fail, q, authHeaders,
   S, DEF, saveLocal, themeOf, applyTheme, toast, menu: { open: openMenu, close: closeMenu, drop: dropMenus, get el() { return menuEl; } },
   openMenu, closeMenu, dropMenus, layers, openDialog, confirmDialog, tog, seg, emptyHtml, meAv, beep,
   norm, numVal, localGrade, grade, gradeTyped, answerText, qAnswers, sm2, schedule,
