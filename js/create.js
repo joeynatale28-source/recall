@@ -297,13 +297,12 @@ function qCard(x, i) {
 function drawEdit() {
   const c = $('#content'), s = E.set; const keep = c.scrollTop;
   const qs = E.qs, bad = qs ? qs.filter((x) => problems(x)).length : 0, draft = s.status !== 'approved';
-  c.innerHTML = `${R.pageHead(draft ? 'Review questions' : 'Edit questions', `${R.classDot(s.class_name)}${esc(s.class_name || '')}${s.unit ? ' · ' + esc(s.unit) : ''}`, `<button class="icon-btn" data-setmenu aria-label="More">${ic('more')}</button>`)}
+  c.innerHTML = `${R.pageHead(draft ? 'Review questions' : 'Edit questions', `${R.classDot(s.class_name)}${esc(s.class_name || '')}${s.unit ? ' · ' + esc(s.unit) : ''}`, `${qs ? `<span class="tb-note">${R.pl(qs.length, 'question')}${bad ? ` · ${bad} need${bad === 1 ? 's' : ''} fixing` : ''}${E.open.size ? ' · finish editing first' : ''}</span>${draft ? `<button class="btn primary" data-approve ${!qs.length || bad || E.open.size ? 'disabled' : ''}>${ic('check', 'sm')}Approve set</button>` : `<button class="btn primary" data-go="sets/${s.id}" ${bad || E.open.size ? 'disabled' : ''}>Done</button>`}` : ''}<button class="icon-btn" data-setmenu aria-label="More" title="More">${ic('more')}</button>`)}
     <div class="edit-wrap">
       <div class="title-row"><label class="field-l" for="ed-title">Set name</label><input class="inp title-inp" id="ed-title" value="${esc(s.title)}" maxlength="80"></div>
       ${draft ? `<div class="info-strip">${ic('shield', 'sm')}<span>Check every question. Edit, delete, regenerate, or add your own. <b>Nothing can be practiced until you approve the set.</b></span></div>` : ''}
       ${qs ? `<div class="qcards">${qs.map(qCard).join('')}</div>
         <div class="add-row"><button class="btn" data-add>${ic('plus', 'sm')}Add a question</button><button class="btn ghost" data-more>${ic('sparkle', 'sm')}Write 5 more with AI</button></div>` : '<div class="loading-row"><span class="spin sm"></span></div>'}
-      ${qs ? `<div class="approve-bar"><span class="sb-note">${qs.length} ${qs.length === 1 ? 'question' : 'questions'}${bad ? ` · ${bad} need${bad === 1 ? 's' : ''} fixing` : ''}${E.open.size ? ' · finish editing first' : ''}</span>${draft ? `<button class="btn primary" data-approve ${!qs.length || bad || E.open.size ? 'disabled' : ''}>${ic('check', 'sm')}Approve set</button>` : `<button class="btn primary" data-go="sets/${s.id}" ${bad || E.open.size ? 'disabled' : ''}>Done</button>`}</div>` : ''}
     </div>`;
   c.scrollTop = keep;
   R.guard = E.open.size ? (go) => openDialog({ title: 'Leave without saving?', body: '<p>A question you’re editing isn’t saved yet.</p>', foot: '<button class="btn ghost" data-cancel>Keep editing</button><button class="btn" data-leave>Leave</button>', onMount: (d, cl) => { d.querySelector('[data-leave]').onclick = () => { cl(); E.open.clear(); go(); }; } }) : null;

@@ -88,7 +88,7 @@ R.addRoute(/^$/, 'dashboard', (c) => {
     : `<p class="dempty">${ic('results', 'sm')}<span>Your accuracy for each class shows up here once you’ve practiced.</span></p>`, '', 'c-prog');
   const sets = `<section class="dsec"><div class="sec-h"><span>Recent sets</span><span class="grow"></span>${S.sets.length ? '<button class="btn sm ghost" data-go="sets">See all</button>' : ''}</div>
     ${recent.length ? `<div class="set-grid">${recent.map(setCard).join('')}</div>` : `<div class="dcard empty-card">${emptyHtml('sets', 'No study sets yet', 'Make one from your class notes in Shelf, from pasted notes, or from just a topic.', '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + 'New set</button>')}</div>`}</section>`;
-  c.innerHTML = `<div class="dash-page">${R.pageHead(`${greet()}${first ? ', ' + first : ''}`, new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>')}
+  c.innerHTML = `<div class="dash-page">${R.pageHead('Dashboard', `${greet()}${first ? ', ' + esc(first) : ''}. ${esc(new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}`, '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>')}
     <div class="dash" id="dash">${review}${streak}${upcoming}${weakCard}${progCard}</div>${sets}</div>`;
   R.title = 'Dashboard';
   c.onclick = (e) => {
@@ -110,31 +110,33 @@ async function practiceTopic(cls, topic) {
 R.practiceTopic = practiceTopic;
 
 // ---------- My Sets ----------
-const LIST = { cls: 'all', q: '' };
+// Filters sit in one row like Shelf's: class chips on the left, sort on the right. Search is the top bar's.
+const LIST = (R.LIST = { cls: 'all', q: '', sort: 'recent' });
+const SORTS = { recent: ['Last used', (x, y) => String(y.updated_at || '').localeCompare(String(x.updated_at || ''))], name: ['Name', (x, y) => x.title.localeCompare(y.title)], class: ['Class', (x, y) => (x.class_name || '').localeCompare(y.class_name || '') || x.title.localeCompare(y.title)] };
 R.addRoute(/^sets$/, 'sets', (c) => {
-  const classes = [...new Set(S.sets.map((s) => s.class_name).filter(Boolean))];
+  const classes = [...new Set(S.sets.map((s) => s.class_name).filter(Boolean))].sort();
+  if (LIST.cls !== 'all' && !classes.includes(LIST.cls)) LIST.cls = 'all';
   const draw = () => {
-    const list = S.sets.filter((s) => (LIST.cls === 'all' || s.class_name === LIST.cls) && (!LIST.q || (s.title + ' ' + s.unit + ' ' + s.class_name).toLowerCase().includes(LIST.q.toLowerCase())));
+    const list = S.sets.filter((s) => (LIST.cls === 'all' || s.class_name === LIST.cls) && (!LIST.q || (s.title + ' ' + (s.unit || '') + ' ' + s.class_name).toLowerCase().includes(LIST.q.toLowerCase()))).sort(SORTS[LIST.sort][1]);
     const drafts = list.filter((s) => s.status !== 'approved'), ready = list.filter((s) => s.status === 'approved');
+    const cnt = $('#sets-count'); if (cnt) cnt.textContent = list.length === S.sets.length ? R.pl(S.sets.length, 'set') : `${list.length} of ${R.pl(S.sets.length, 'set')}`;
     $('#sets-body').innerHTML = !S.sets.length ? `<div class="dcard empty-card">${emptyHtml('sets', 'No study sets yet', 'Make one from your class notes in Shelf, from pasted notes, or from just a topic.', '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + 'New set</button>')}</div>`
-      : !list.length ? `<div class="no-res">${ic('info', 'sm')}<span>No sets match${LIST.q ? ` “${esc(LIST.q)}”` : ''}${LIST.cls !== 'all' ? ` in ${esc(LIST.cls)}` : ''}. 0 of ${R.pl(S.sets.length, 'set')}.</span><button class="btn sm ghost" data-clear-filter>Clear search</button></div>`
-      : `${drafts.length ? `<div class="sec-h">Waiting for your review · ${drafts.length}</div><div class="set-grid">${drafts.map(setCard).join('')}</div>` : ''}
-         ${ready.length ? `<div class="sec-h">Ready to practice · ${ready.length}</div><div class="set-grid">${ready.map(setCard).join('')}</div>` : ''}`;
+      : !list.length ? `<div class="no-res">${ic('search', 'sm')}<span>No sets match${LIST.q ? ` “${esc(LIST.q)}”` : ''}${LIST.cls !== 'all' ? ` in ${esc(LIST.cls)}` : ''}</span><button class="btn sm" data-clear-filter>Clear filters</button></div>`
+      : `${drafts.length ? `<div class="sec-h"><span>Waiting for your review</span><span class="sec-n">${drafts.length}</span></div><div class="set-grid">${drafts.map(setCard).join('')}</div>` : ''}
+         ${ready.length ? `<div class="sec-h"><span>Ready to practice</span><span class="sec-n">${ready.length}</span></div><div class="set-grid">${ready.map(setCard).join('')}</div>` : ''}`;
+    R.renderSide();
   };
-  c.innerHTML = `${R.pageHead('My Sets', `${S.sets.length} ${S.sets.length === 1 ? 'set' : 'sets'}`, '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>')}
-    ${S.sets.length ? `<div class="filters"><div class="chips">${['all', ...classes].map((k) => `<button class="chip ${LIST.cls === k ? 'on' : ''}" data-cls="${esc(k)}">${k === 'all' ? 'All classes' : R.classDot(k) + esc(k)}</button>`).join('')}</div>
-      <label class="search-in">${ic('quiz', 'sm')}<input id="sets-q" type="search" placeholder="Search sets" aria-label="Search sets" value="${esc(LIST.q)}" autocomplete="off"><button type="button" class="search-x" data-search-x aria-label="Clear search" title="Clear search" ${LIST.q ? '' : 'hidden'}>${ic('x', 'xs')}</button></label></div>` : ''}
+  R.drawSets = draw;
+  const chips = () => ['all', ...classes].map((k) => `<button class="chip ${LIST.cls === k ? 'on' : ''}" data-cls="${esc(k)}">${k === 'all' ? 'All classes' : R.classDot(k) + esc(k)}</button>`).join('');
+  c.innerHTML = `${R.pageHead('My Sets', '', '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>')}
+    ${S.sets.length ? `<div class="filters"><div class="chips" id="sets-chips">${chips()}</div><span class="muted" id="sets-count"></span><button class="btn sm" data-sort aria-haspopup="menu">${esc(SORTS[LIST.sort][0])}${ic('chevD', 'xs')}</button></div>` : ''}
     <div id="sets-body"></div>`;
-  c.querySelector('.search-in svg') && (c.querySelector('.search-in svg').outerHTML = `<svg class="svg sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg>`);
   draw();
-  const qi = $('#sets-q'), qx = c.querySelector('[data-search-x]');
-  const setQ = (v) => { LIST.q = v; if (qi) qi.value = v; if (qx) qx.hidden = !v; draw(); };
   c.onclick = (e) => {
-    const b = e.target.closest('[data-cls]'); if (b) { LIST.cls = b.dataset.cls; $$('.chip', c).forEach((x) => x.classList.toggle('on', x === b)); return draw(); }
-    if (e.target.closest('[data-search-x]')) { e.preventDefault(); setQ(''); return qi && qi.focus(); }
-    if (e.target.closest('[data-clear-filter]')) { LIST.cls = 'all'; $$('.chip', c).forEach((x) => x.classList.toggle('on', x.dataset.cls === 'all')); return setQ(''); }
+    const b = e.target.closest('[data-cls]'); if (b) { LIST.cls = b.dataset.cls; $('#sets-chips').innerHTML = chips(); return draw(); }
+    const so = e.target.closest('[data-sort]'); if (so) return R.menu.open(so, Object.entries(SORTS).map(([k, [l]]) => ({ label: l, check: LIST.sort === k, run: () => { LIST.sort = k; so.innerHTML = esc(l) + ic('chevD', 'xs'); draw(); } })));
+    if (e.target.closest('[data-clear-filter]')) { LIST.cls = 'all'; LIST.q = ''; const qi = $('#tb-q'); if (qi) qi.value = ''; R.renderToolbar('My Sets', '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + '<span class="lbl-txt">New set</span></button>'); $('#sets-chips').innerHTML = chips(); return draw(); }
   };
-  if (qi) { qi.oninput = () => setQ(qi.value); qi.onkeydown = (e) => { if (e.key === 'Escape' && qi.value) { e.preventDefault(); setQ(''); } }; }
 });
 
 // ---------- One set ----------
@@ -213,15 +215,16 @@ R.setPicker = setPicker;
 R.addRoute(/^quiz$/, 'quiz', (c) => {
   const list = approved();
   c.innerHTML = `${R.pageHead('Quiz', 'One question at a time with instant feedback. Accuracy only, no points.')}
-    <div class="info-strip">${ic('shield', 'sm')}<span>Anti-cheat is <b>${S.cfg.anti_cheat ? 'on' : 'off'}</b>: ${S.cfg.anti_cheat ? 'leaving the tab or window during a question marks it wrong and flags it.' : 'switching tabs is not tracked.'} Timer: <b>${S.cfg.timer_default_seconds ? S.cfg.timer_default_seconds + ' seconds per question' : 'off'}</b>.</span><button class="btn sm ghost" data-go="settings">Change</button></div>
-    ${list.length ? `<div class="set-grid">${list.map((s) => setCard(s).replace(`data-go="sets/${s.id}"`, `data-go="play/${s.id}"`)).join('')}</div>`
+    <div class="info-strip">${ic('shield', 'sm')}<span>Anti-cheat is <b>${S.cfg.anti_cheat ? 'on' : 'off'}</b>: ${S.cfg.anti_cheat ? 'leaving the tab or window during a question marks it wrong and flags it.' : 'switching tabs is not tracked.'} Timer: <b>${S.cfg.timer_default_seconds ? S.cfg.timer_default_seconds + ' seconds per question' : 'off'}</b>.</span><button class="btn sm ghost" data-act="settings" data-sec="quizzes">Change</button></div>
+    ${list.length ? `<div class="sec-h"><span>Choose a set</span><span class="sec-n">${list.length}</span></div><div class="set-grid">${list.map((s) => setCard(s).replace(`data-go="sets/${s.id}"`, `data-go="play/${s.id}"`)).join('')}</div>`
       : `<div class="dcard empty-card">${emptyHtml('quiz', 'Nothing to quiz yet', 'Approve a set first. New sets wait for your review before they can be practiced.', '<button class="btn primary" data-go="create">' + ic('plus', 'sm') + 'New set</button>')}</div>`}`;
 });
 
 // ---------- Games ----------
+const GMETA = { race: '3 rivals', tower: 'Waves', match: 'Pairs', survival: '3 lives', sprint: '60 seconds' };
 R.addRoute(/^games$/, 'games', (c) => {
   c.innerHTML = `${R.pageHead('Games', 'Practice with the same questions, as a game. Points stay inside the game.')}
-    <div class="game-grid">${(R.GAMES || []).map((g) => `<button class="game-card" data-game="${g.id}" style="--c:${g.color}"><span class="gc-art">${g.art || ic(g.icon, 'lg')}</span><span class="gc-b"><b>${esc(g.name)}</b><span>${esc(g.blurb)}</span></span></button>`).join('')}</div>`;
+    <div class="game-grid">${(R.GAMES || []).map((g) => `<button class="game-card" data-game="${g.id}" style="--c:${g.color}"><span class="gc-art">${g.art || ic(g.icon, 'lg')}</span><span class="gc-b"><b>${esc(g.name)}</b><span>${esc(g.blurb)}</span><span class="gc-foot"><span>${esc(GMETA[g.id] || '')}</span><span class="gc-play">Play${ic('chevR', 'xs')}</span></span></span></button>`).join('')}</div>`;
   c.onclick = (e) => { const b = e.target.closest('[data-game]'); if (b) setPicker(`Play ${R.GAME_NAMES[b.dataset.game]}: choose a set`, (id) => R.go(`game/${b.dataset.game}/${id}`)); };
 });
 R.pickGame = (setId) => openDialog({ title: 'Choose a game', cls: 'picker-dlg', body: `<div class="pick-list">${(R.GAMES || []).map((g) => `<button class="pick-row" data-g="${g.id}"><span class="gp-ic" style="--c:${g.color}">${ic(g.icon, 'sm')}</span><span class="k"><b>${esc(g.name)}</b><span>${esc(g.blurb)}</span></span>${ic('chevR', 'sm')}</button>`).join('')}</div>`,
@@ -270,114 +273,145 @@ R.openPdf = async (fileId) => {
   } catch (e) { if (w) w.close(); fail(e, 'Couldn’t open the PDF'); }
 };
 
-// ---------- Settings ----------
-let DRAFT = null;
+// ---------- Settings: Shelf/Daylight's modal (left rail, grouped cards, Save pill) ----------
+let DRAFT = null, SET = null;
 const MCP_URL = () => R.SB_URL + '/functions/v1/recall-mcp';
 const CONN = (R.CONN = { loaded: false, loading: false, grants: [], err: '' });
+const SECTIONS = [['general', 'General', 'user'], ['appearance', 'Appearance', 'sun'], ['quizzes', 'Quizzes', 'quiz'], ['ai', 'AI', 'sparkle'], ['connections', 'Connections (MCP)', 'plug'], ['about', 'About & data', 'info']];
 const cfgEq = (a, b) => ['theme', 'anti_cheat', 'timer_default_seconds', 'sound'].every((k) => String(a[k]) === String(b[k]));
 const dirty = () => !!DRAFT && (!cfgEq(DRAFT.cfg, S.cfg) || DRAFT.name.trim() !== S.me.name);
 function saveBar() {
   const d = dirty(), noName = !!DRAFT && !DRAFT.name.trim();
   return `<div class="set-bar pill${d ? ' dirty in' : ''}${noName ? ' bad' : ''}" ${d ? '' : 'hidden'} role="region" aria-label="Unsaved changes"><span class="sb-note">${noName ? 'Enter a display name to save' : 'Unsaved changes'}</span><button class="btn sm ghost" data-s="discard">Discard</button><button class="btn sm primary" data-s="save" ${noName ? 'disabled' : ''}>Save changes</button></div>`;
 }
-function syncBar() { const b = $('#content .set-bar'); if (b) b.outerHTML = saveBar(); R.guard = dirty() ? leaveSettings : null; }
-function leaveSettings(proceed) {
-  openDialog({ title: 'Discard unsaved changes?', body: '<p>You changed settings without saving them.</p>',
-    foot: '<button class="btn ghost" data-cancel>Keep editing</button><button class="btn" data-discard>Discard</button><button class="btn primary" data-save>Save changes</button>',
-    onMount: (d, c) => { d.querySelector('[data-discard]').onclick = () => { c(); discard(true); proceed(); }; d.querySelector('[data-save]').onclick = async () => { c(); if (await saveSettings()) proceed(); }; } });
-}
-function discard(quiet) { DRAFT = { cfg: { ...S.cfg }, name: S.me.name }; R.draftTheme = null; R.applyTheme(); R.guard = null; if (!quiet) { drawSettings(); toast('Changes discarded'); } }
+function syncBar() { if (!SET) return; const b = SET.wrap.querySelector('.set-bar'); if (b) b.outerHTML = saveBar(); }
+function discard() { DRAFT = { cfg: { ...S.cfg }, name: S.me.name }; drawSettings(); toast('Changes discarded'); }
 async function saveSettings() {
   if (!DRAFT) return false;
   const name = DRAFT.name.trim().slice(0, 60); if (!name) { toast('Display name can’t be empty'); return false; }
-  const btn = $('#content [data-s="save"]'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const btn = SET && SET.wrap.querySelector('[data-s="save"]'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
     if (!cfgEq(DRAFT.cfg, S.cfg)) await R.saveSettingsRow(DRAFT.cfg);
     if (name !== S.me.name) { const r = await sb.auth.updateUser({ data: { full_name: name } }); if (r.error) throw r.error; S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, full_name: name }; R.applyProfile(); }
   } catch (e) { fail(e, 'Couldn’t save settings'); syncBar(); return false; }
-  S.cfg = { ...DRAFT.cfg }; R.saveLocal(); R.draftTheme = null; R.applyTheme();
-  DRAFT = { cfg: { ...S.cfg }, name: S.me.name }; R.guard = null;
-  R.renderSide(); if (R.route.name === 'settings') drawSettings();
-  toast(name !== S.me.name ? 'Settings saved' : 'Settings saved'); return true;
+  S.cfg = { ...DRAFT.cfg }; R.saveLocal(); R.applyTheme();
+  DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
+  R.renderSide(); if (SET) drawSettings();
+  toast('Settings saved'); return true;
 }
 async function loadConnections() {
   CONN.loading = true; CONN.err = '';
   try { CONN.grants = await q(sb.from('recall_mcp_grants').select('client_id,client_name,can_read,can_write,can_delete,granted_at,revoked_at,last_used_at').order('granted_at', { ascending: false })); CONN.loaded = true; }
   catch (e) { CONN.err = errMsg(e); }
-  CONN.loading = false; if (R.route.name === 'settings') drawSettings();
+  CONN.loading = false; if (SET && SET.sec === 'connections') drawSettings();
 }
 let AIS_OK = null;
-function drawSettings() {
-  const c = $('#content'); if (!DRAFT) DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
-  const d = DRAFT.cfg, live = CONN.grants.filter((g) => !g.revoked_at);
-  const keep = c.scrollTop;
-  c.innerHTML = `${R.pageHead('Settings')}<div class="set-page">
-    <div class="set-group"><div class="set-group-title">Account</div>
-      <div class="identity">${R.meAv('s56')}<div class="k"><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></div>
-        <div class="pic-acts"><button class="btn sm" data-s="avatar">${S.me.avatarUrl ? 'Change photo' : 'Upload photo'}</button>${S.me.avatarUrl ? '<button class="btn sm ghost" data-s="avatar-remove">Remove</button>' : ''}</div></div>
-      <div class="set-row"><div class="k"><b>Display name</b><span>One profile for Recall, Daylight and Shelf. Changes show up in all three.</span></div><input class="inp inline" data-cfg="name" value="${esc(DRAFT.name)}" maxlength="60" aria-label="Display name"></div>
-      <div class="set-row"><div class="k"><b>Sign out</b><span>Signs you out of Recall on this device</span></div><button class="btn sm" data-s="signout">${ic('signout', 'sm')}Log out</button></div>
-    </div>
-    <div class="set-group"><div class="set-group-title">Appearance</div>
-      <div class="set-row"><div class="k"><b>Theme</b><span>System follows your device’s light or dark setting</span></div>${R.seg('theme', d.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</div>
-    </div>
-    <div class="set-group"><div class="set-group-title">Quizzes</div>
-      <div class="set-row"><div class="k"><b>Anti-cheat</b><span>Leaving the tab or window during a question marks it wrong and flags it in your results. No camera, no keystroke or screen recording, ever.</span></div>${R.tog('anti_cheat', d.anti_cheat)}</div>
-      <div class="set-row"><div class="k"><b>Timer per question</b><span>Default for new quizzes. You can change it when you start one.</span></div>${R.seg('timer_default_seconds', d.timer_default_seconds, [[0, 'Off'], [30, '30s'], [60, '60s'], [90, '90s'], [120, '2 min']])}</div>
-      <div class="set-row"><div class="k"><b>Sound</b><span>Short sounds for right and wrong answers and in games</span></div>${R.tog('sound', d.sound)}</div>
-    </div>
-    <div class="set-group"><div class="set-group-title">AI</div>
-      <div class="set-row"><div class="k"><b>Question writing and grading</b><span>AI only writes practice questions from your notes and checks typed answers. It never does homework or graded work, and nothing is sent to school systems.</span></div><span class="status-pill ${AIS_OK === true ? 'ok' : AIS_OK === false ? 'bad' : ''}">${AIS_OK === true ? 'Ready' : AIS_OK === false ? 'Needs GROQ_API_KEY' : 'Checking…'}</span></div>
-    </div>
-    <div class="set-group"><div class="set-group-title">Connections (MCP)</div>
-      <div class="set-row"><span class="ai-tile other sm" aria-hidden="true">${ic('plug', 'sm')}</span><div class="k"><b>Recall MCP server</b><span>Add this address as a custom connector in Claude or ChatGPT. You approve each assistant with the same Allow access popup as Daylight.</span></div><button class="btn sm" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div>
+const SEC_HTML = {
+  general: () => `<h2>General</h2><p class="lede">Your profile. One account for Recall, Daylight and Shelf.</p>
+    <div class="set-group"><div class="identity">${R.meAv('s56')}<div class="k"><b>${esc(S.me.name)}</b><span>${esc(S.me.email)}</span></div>
+      <div class="pic-acts"><button class="btn sm" data-s="avatar">${S.me.avatarUrl ? 'Change photo' : 'Upload photo'}</button>${S.me.avatarUrl ? '<button class="btn sm ghost" data-s="avatar-remove">Remove</button>' : ''}</div></div>
+      <div class="set-row"><div class="k"><b>Display name</b><span>Changes show up in Recall, Daylight and Shelf</span></div><input class="inp inline" data-cfg="name" value="${esc(DRAFT.name)}" maxlength="60" aria-label="Display name"></div></div>
+    <div class="set-group"><div class="set-group-title">Session</div>
+      <div class="set-row"><div class="k"><b>Sign out</b><span>Signs you out of Recall on this device</span></div><button class="btn sm" data-s="signout">${ic('signout', 'sm')}Log out</button></div></div>`,
+  appearance: () => `<h2>Appearance</h2><p class="lede">How Recall looks. Theme changes apply right away.</p>
+    <div class="set-group"><div class="set-group-title">Theme</div>
+      <div class="set-row"><div class="k"><b>Theme</b><span>System follows your device’s light or dark setting</span></div>${R.seg('theme', S.cfg.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</div></div>`,
+  quizzes: () => { const d = DRAFT.cfg; return `<h2>Quizzes</h2><p class="lede">Defaults for every quiz and game. You can change the timer when you start one.</p>
+    <div class="set-group"><div class="set-group-title">Practice</div>
+      <div class="set-row"><div class="k"><b>Anti-cheat</b><span>Leaving the tab or window during a question marks it wrong and flags it. No camera, keystroke or screen recording, ever.</span></div>${R.tog('anti_cheat', d.anti_cheat)}</div>
+      <div class="set-row"><div class="k"><b>Timer per question</b><span>Default for new quizzes</span></div>${R.seg('timer_default_seconds', d.timer_default_seconds, [[0, 'Off'], [30, '30s'], [60, '60s'], [90, '90s'], [120, '2 min']])}</div>
+      <div class="set-row"><div class="k"><b>Sound</b><span>Short sounds for right and wrong answers and in games</span></div>${R.tog('sound', d.sound)}</div></div>`; },
+  ai: () => `<h2>AI</h2><p class="lede">AI writes practice questions and checks typed answers. Nothing else.</p>
+    <div class="set-group"><div class="set-group-title">Status</div>
+      <div class="set-row"><div class="k"><b>Question writing and grading</b><span>Never does homework or graded work, and nothing is sent to school systems</span></div><span class="status-pill ${AIS_OK === true ? 'ok' : AIS_OK === false ? 'bad' : ''}">${AIS_OK === true ? 'Ready' : AIS_OK === false ? 'Needs GROQ_API_KEY' : 'Checking…'}</span></div></div>`,
+  connections: () => { const live = CONN.grants.filter((g) => !g.revoked_at); return `<h2>Connections (MCP)</h2><p class="lede">Let Claude or ChatGPT read and add study sets. You approve each assistant.</p>
+    <div class="set-group"><div class="set-group-title">Server</div>
+      <div class="set-row"><span class="ai-tile other sm" aria-hidden="true">${ic('plug', 'sm')}</span><div class="k"><b>Recall MCP server</b><span>Add it as a custom connector. Approval uses the same Allow access popup as Daylight.</span></div><button class="btn sm" data-s="copy-mcp">${ic('copy', 'sm')}Copy address</button></div></div>
+    <div class="set-group"><div class="set-group-title">Connected assistants</div>
       ${CONN.loading && !CONN.loaded ? '<div class="set-row"><span class="spin sm"></span><div class="k"><span>Loading connections…</span></div></div>' : CONN.err ? `<div class="set-row"><div class="k"><span>${esc(CONN.err)}</span></div></div>`
         : live.length ? live.map((g) => `<div class="set-row">${R.aiTile(R.aiFor(g.client_name), true, g.client_name)}<div class="k"><b>${esc(g.client_name || 'Connected app')}</b><span>${g.can_delete ? 'Read, create and delete' : g.can_write ? 'Read and create' : 'Read only'} · allowed ${esc(R.fmtDate(g.granted_at))}${g.last_used_at ? ' · used ' + esc(R.fmtAgo(g.last_used_at)) : ''}</span></div><button class="btn sm" data-s="conn-edit" data-cid="${esc(g.client_id)}">Change</button><button class="btn sm danger" data-s="disconnect" data-cid="${esc(g.client_id)}">Disconnect</button></div>`).join('')
-        : '<div class="set-row"><div class="k"><span>No assistants connected to Recall yet.</span></div></div>'}
-    </div>
-    <div class="set-group"><div class="set-group-title">About</div>
-      <div class="set-row"><div class="k"><b>Practice only</b><span>Recall is for studying. It never submits anything to school systems, and has no camera, keylogging or screen recording.</span></div></div>
-      <div class="set-row"><div class="k"><b>Where your things live</b><span>Sets and scores in your account’s database (same login as Daylight and Shelf). Results PDFs in Shelf → School → class → Results. Study sessions on your Daylight calendar.</span></div></div>
-    </div>
-  ${saveBar()}</div>`;
-  c.scrollTop = keep;
-  R.guard = dirty() ? leaveSettings : null;
+        : '<div class="set-row"><div class="k"><span>No assistants connected to Recall yet.</span></div></div>'}</div>`; },
+  about: () => `<h2>About & data</h2><p class="lede">What Recall does and where your things are kept.</p>
+    <div class="set-group"><div class="set-group-title">Recall</div>
+      <div class="set-row"><div class="k"><b>Practice only</b><span>Recall never submits anything to school systems, and has no camera, keylogging or screen recording.</span></div></div>
+      <div class="set-row"><div class="k"><b>Sets and scores</b><span>In your account’s database, same login as Daylight and Shelf</span></div></div>
+      <div class="set-row"><div class="k"><b>Results PDFs</b><span>Shelf › School › class › Results</span></div><a class="btn sm" href="https://drive.joeynatale.com/" target="_blank" rel="noopener">${ic('ext', 'sm')}Open Shelf</a></div>
+      <div class="set-row"><div class="k"><b>Study sessions</b><span>On your Daylight calendar, in a calendar named Study</span></div><a class="btn sm" href="https://calendar.joeynatale.com/" target="_blank" rel="noopener">${ic('ext', 'sm')}Open Daylight</a></div></div>`,
+};
+function drawSettings() {
+  if (!SET) return;
+  const { wrap, sec } = SET;
+  wrap.querySelector('.settings-rail').innerHTML = `<div class="sr-title">Settings</div>` + SECTIONS.map(([k, l, i]) => `<button class="nav ${k === sec ? 'sel' : ''}" data-sec="${k}" title="${l}">${ic(i)}<span class="lbl">${l}</span></button>`).join('');
+  const pane = wrap.querySelector('.settings-pane');
+  const same = pane.dataset.sec === sec, keep = same ? pane.scrollTop : 0;
+  pane.dataset.sec = sec;
+  pane.innerHTML = `<div class="pane-inner${same ? '' : ' enter'}">${SEC_HTML[sec]()}</div>${saveBar()}`;
+  pane.scrollTop = keep;
+  if (sec === 'connections' && !CONN.loaded && !CONN.loading) loadConnections();
 }
-R.addRoute(/^settings$/, 'settings', (c) => {
+function settingsClick(e) {
+  const t = e.target.closest('[data-tog]'); if (t) { const k = t.dataset.tog; DRAFT.cfg[k] = !DRAFT.cfg[k]; t.classList.toggle('on', DRAFT.cfg[k]); t.setAttribute('aria-checked', DRAFT.cfg[k]); return syncBar(); }
+  const sg = e.target.closest('[data-seg]'); if (sg) {
+    const k = sg.dataset.seg, v = k === 'timer_default_seconds' ? Number(sg.dataset.v) : sg.dataset.v;
+    $$(`[data-seg="${k}"]`, SET.wrap).forEach((b) => { const on = b === sg; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    // Theme is applied and kept right away, like Daylight and Shelf: it never asks for Save.
+    if (k === 'theme') { S.cfg = { ...S.cfg, theme: v }; DRAFT.cfg.theme = v; R.saveLocal(); R.applyTheme(); R.saveSettingsRow({ ...S.cfg }).catch((x) => fail(x, 'Couldn’t save the theme')); return; }
+    DRAFT.cfg[k] = v; return syncBar();
+  }
+  const b = e.target.closest('[data-s]'); if (!b) return;
+  return settingsAct(b.dataset.s, b);
+}
+async function settingsAct(a, b) {
+  if (a === 'save') return saveSettings();
+  if (a === 'discard') return discard();
+  if (a === 'avatar') { const [f] = await R.pickFile('image/*'); if (f) { await R.setAvatar(f); drawSettings(); } return; }
+  if (a === 'avatar-remove') { await R.removeAvatar(); return drawSettings(); }
+  if (a === 'signout') return R.signOut();
+  if (a === 'copy-mcp') { try { await navigator.clipboard.writeText(MCP_URL()); toast('Recall MCP address copied'); } catch (x) { toast(MCP_URL()); } return; }
+  if (a === 'disconnect') {
+    const g = CONN.grants.find((x) => x.client_id === b.dataset.cid);
+    return confirmDialog({ title: `Disconnect ${g.client_name || 'this app'}?`, text: 'It loses access to Recall right away. You can connect it again later.', ok: 'Disconnect', run: async () => {
+      try { await q(sb.from('recall_mcp_grants').update({ revoked_at: new Date().toISOString() }).eq('client_id', g.client_id)); toast(`${g.client_name || 'App'} disconnected`); loadConnections(); } catch (x) { fail(x, 'Couldn’t disconnect'); }
+    } });
+  }
+  if (a === 'conn-edit') {
+    const g = CONN.grants.find((x) => x.client_id === b.dataset.cid);
+    return R.consentPopup({ name: g.client_name || 'Connected app', host: 'Connected to your account', cid: g.client_id, pref: g, onDone: loadConnections });
+  }
+}
+// Opens over whatever page you are on. onClose runs after it closes (the /settings deep link goes back to the dashboard).
+R.openSettings = (sec = 'general', onClose) => {
+  R.menu.close();
+  if (SET) { SET.sec = sec; return drawSettings(); }
   DRAFT = { cfg: { ...S.cfg }, name: S.me.name };
-  drawSettings();
-  if (!CONN.loaded && !CONN.loading) loadConnections();
-  if (AIS_OK === null) R.aiStatus().then((s) => { AIS_OK = !!(s && s.ai_key_configured); if (R.route.name === 'settings') { const p = $('#content .status-pill'); if (p) { p.className = `status-pill ${AIS_OK ? 'ok' : 'bad'}`; p.textContent = AIS_OK ? 'Ready' : 'Needs GROQ_API_KEY'; } } });
-  R.cleanup = () => { if (DRAFT && !cfgEq(DRAFT.cfg, S.cfg)) { R.draftTheme = null; R.applyTheme(); } DRAFT = null; };
-  c.oninput = (e) => { if (e.target.dataset.cfg === 'name') { DRAFT.name = e.target.value; syncBar(); } };
-  c.onclick = async (e) => {
-    const t = e.target.closest('[data-tog]'); if (t) { const k = t.dataset.tog; DRAFT.cfg[k] = !DRAFT.cfg[k]; t.classList.toggle('on', DRAFT.cfg[k]); t.setAttribute('aria-checked', DRAFT.cfg[k]); return syncBar(); }
-    const sg = e.target.closest('[data-seg]'); if (sg) {
-      const k = sg.dataset.seg, v = k === 'timer_default_seconds' ? Number(sg.dataset.v) : sg.dataset.v; DRAFT.cfg[k] = v;
-      $$(`[data-seg="${k}"]`, c).forEach((b) => { const on = b === sg; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-      // Theme is applied and kept right away, like Daylight and Shelf. It never asks for Save or blocks leaving the page.
-      if (k === 'theme') { S.cfg = { ...S.cfg, theme: v }; R.saveLocal(); R.draftTheme = null; R.applyTheme(); R.saveSettingsRow({ ...S.cfg }).catch((x) => fail(x, 'Couldn’t save the theme')); }
-      return syncBar();
-    }
-    const b = e.target.closest('[data-s]'); if (!b) return;
-    const a = b.dataset.s;
-    if (a === 'save') return saveSettings();
-    if (a === 'discard') return discard();
-    if (a === 'avatar') { const [f] = await R.pickFile('image/*'); if (f) { await R.setAvatar(f); drawSettings(); } return; }
-    if (a === 'avatar-remove') { await R.removeAvatar(); return drawSettings(); }
-    if (a === 'signout') return R.signOut();
-    if (a === 'copy-mcp') { try { await navigator.clipboard.writeText(MCP_URL()); toast('Recall MCP address copied'); } catch (x) { toast(MCP_URL()); } return; }
-    if (a === 'disconnect') {
-      const g = CONN.grants.find((x) => x.client_id === b.dataset.cid);
-      return confirmDialog({ title: `Disconnect ${g.client_name || 'this app'}?`, text: 'It loses access to Recall right away. You can connect it again later.', ok: 'Disconnect', run: async () => {
-        try { await q(sb.from('recall_mcp_grants').update({ revoked_at: new Date().toISOString() }).eq('client_id', g.client_id)); toast(`${g.client_name || 'App'} disconnected`); loadConnections(); } catch (x) { fail(x, 'Couldn’t disconnect'); }
-      } });
-    }
-    if (a === 'conn-edit') {
-      const g = CONN.grants.find((x) => x.client_id === b.dataset.cid);
-      return R.consentPopup({ name: g.client_name || 'Connected app', host: 'Connected to your account', cid: g.client_id, pref: g, onDone: loadConnections });
-    }
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<div class="scrim"></div><div class="settings" role="dialog" aria-modal="true" aria-label="Settings"><nav class="settings-rail"></nav><div class="settings-pane"></div><button class="icon-btn settings-close" aria-label="Close settings" title="Close">${ic('x')}</button></div>`;
+  wrap.style.cssText = `position:relative;z-index:${100 + R.layers.length}`;
+  $('#layer').appendChild(wrap);
+  const entry = { el: wrap, settings: true };
+  const shut = () => { wrap.classList.add('closing'); wrap.style.pointerEvents = 'none'; setTimeout(() => wrap.remove(), 170); const i = R.layers.indexOf(entry); if (i > -1) R.layers.splice(i, 1); SET = null; DRAFT = null; R.renderSide(); onClose && onClose(); };
+  const close = () => {
+    if (!dirty()) return shut();
+    openDialog({ title: 'Discard unsaved changes?', body: '<p>You changed settings without saving them.</p>',
+      foot: '<button class="btn ghost" data-cancel>Keep editing</button><button class="btn" data-discard>Discard</button><button class="btn primary" data-save>Save changes</button>',
+      onMount: (d, c) => { d.querySelector('[data-discard]').onclick = () => { c(); shut(); toast('Changes discarded'); }; d.querySelector('[data-save]').onclick = async () => { c(); if (await saveSettings()) shut(); }; } });
   };
+  entry.close = close; R.layers.push(entry);
+  wrap.querySelector('.scrim').onclick = close; wrap.querySelector('.settings-close').onclick = close;
+  SET = { wrap, sec, close };
+  wrap.querySelector('.settings-rail').onclick = (e) => { const b = e.target.closest('[data-sec]'); if (b) { SET.sec = b.dataset.sec; drawSettings(); } };
+  const pane = wrap.querySelector('.settings-pane');
+  pane.addEventListener('click', settingsClick);
+  pane.addEventListener('input', (e) => { if (e.target.dataset.cfg === 'name') { DRAFT.name = e.target.value; syncBar(); } });
+  if (AIS_OK === null) R.aiStatus().then((st) => { AIS_OK = !!(st && st.ai_key_configured); if (SET && SET.sec === 'ai') drawSettings(); }).catch(() => {});
+  drawSettings(); R.renderSide();
+  wrap.querySelector('.settings').setAttribute('tabindex', '-1'); wrap.querySelector('.settings').focus({ preventScroll: true });
+};
+R.settingsOpen = () => !!SET;
+// /settings (deep link or refresh): the dashboard underneath, Settings on top; closing leaves you on the dashboard.
+R.addRoute(/^settings$/, 'settings', (c) => {
+  R.renderRoute('', c);
+  R.openSettings('general', () => { if (R.route.name === 'settings') R.go('', { replace: true }); });
 });
 
 // ---------- Schedule a study session (appears on Daylight's calendar) ----------

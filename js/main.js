@@ -37,6 +37,8 @@ function go(path, opts = {}) {
   leave();
 }
 R.go = go;
+// Draws another route's page into the content area without changing the address (the /settings deep link uses it).
+R.renderRoute = (path, c) => { for (const r of ROUTES) { const mm = path.match(r.re); if (mm) { c.dataset.view = r.name; return r.fn(c, ...mm.slice(1)); } } };
 R.backTo = (fallback) => go(R.route.from != null && !/^(game|play|cards)\//.test(R.route.from) ? R.route.from : fallback);
 function route() {
   closeMenu(); R.dropMenus();
@@ -57,6 +59,8 @@ function route() {
   // Only the first paint of a page fades in. Redraws inside the page (picking an option, editing) must not flash.
   clearTimeout(route.t); route.t = setTimeout(() => c.classList.remove('view-anim'), 700);
   c.dataset.view = hit.name;
+  const TITLES = { dashboard: 'Dashboard', sets: 'My Sets', quiz: 'Quiz', games: 'Games', review: 'Review', results: 'Results', settings: 'Dashboard', play: 'Quiz', cards: 'Review', game: 'Games', create: 'New study set', study: 'Study' };
+  R.title = ''; renderToolbar(TITLES[hit.name] || 'Recall');
   hit.fn(c, ...m.slice(1));
   document.title = (R.title ? R.title + ' · ' : '') + 'Recall';
 }
@@ -65,7 +69,32 @@ addEventListener('popstate', () => {
   if (R.guard) { const back = location.pathname; history.pushState(null, '', R.guardPath || back); return R.guard(() => { R.guard = null; history.back(); }); }
   route();
 });
-R.pageHead = (title, sub = '', actions = '') => { R.title = title; return `<div class="page-head"><button class="icon-btn menu-btn" data-act="side" aria-label="Open sidebar">${ic('menu')}</button><div class="grow"><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${actions}</div>`; };
+// Top bar (Daylight/Shelf's): page title on the left, search and the page's actions on the right, the same on every page.
+// pageHead keeps its old signature: the title and actions go to the bar, a description stays as one quiet line on the page.
+R.pageHead = (title, sub = '', actions = '') => { R.title = title; renderToolbar(title, actions); return sub ? `<p class="page-sub">${sub}</p>` : ''; };
+function renderToolbar(title, actions = '') {
+  const tb = $('#toolbar'); if (!tb) return;
+  const keep = document.activeElement && document.activeElement.id === 'tb-q';
+  const qv = R.LIST ? R.LIST.q : '';
+  tb.innerHTML = `<button class="icon-btn menu-btn" data-act="side" aria-label="Open navigation">${ic('menu')}</button>
+    <h1 class="tb-title">${esc(title || '')}</h1>
+    <span class="spacer"></span>
+    <label class="search">${ic('search', 'sm')}<input id="tb-q" type="search" placeholder="Search sets" autocomplete="off" aria-label="Search sets" value="${esc(qv)}"><button type="button" class="search-x" data-search-x aria-label="Clear search" title="Clear search" ${qv ? '' : 'hidden'}>${ic('x', 'xs')}</button><kbd ${qv ? 'hidden' : ''}>/</kbd></label>
+    ${actions}`;
+  const qi = $('#tb-q'), qx = tb.querySelector('[data-search-x]'), kb = tb.querySelector('kbd');
+  const setQ = (v) => { if (R.LIST) R.LIST.q = v; qx.hidden = !v; kb.hidden = !!v; if (R.route.name === 'sets') R.drawSets && R.drawSets(); else if (v) go('sets'); };
+  qi.oninput = () => setQ(qi.value);
+  qi.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (qi.value) { qi.value = ''; setQ(''); } else qi.blur(); } };
+  qx.onclick = (e) => { e.preventDefault(); qi.value = ''; setQ(''); qi.focus(); };
+  if (keep) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
+}
+R.renderToolbar = renderToolbar;
+// Page actions now live in the top bar; their clicks go to the page's own handler, as when they sat in the page.
+$('#toolbar').addEventListener('click', (e) => {
+  if (!e.target.closest('button, a') || e.target.closest('[data-act], [data-go], [data-back], .search')) return;
+  const c = $('#content'); if (typeof c.onclick === 'function') c.onclick(e);
+});
+document.addEventListener('keydown', (e) => { if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') && !(document.activeElement || {}).isContentEditable && !R.layers.length && $('#tb-q')) { e.preventDefault(); $('#tb-q').focus(); } });
 
 // ---------- Sidebar (Shelf/Daylight's: brand, New pill, nav rows, storage + profile footer; no app switcher) ----------
 const RAIL_KEY = 'recall.rail';
@@ -75,28 +104,34 @@ function setRail(on) {
   closeMenu(); document.documentElement.classList.toggle('side-rail', on); renderSide();
   const f = $(on ? '#side .side-expand' : '#side .side-collapse'); if (f) f.focus({ preventScroll: true });
 }
-const NAV = [['dashboard', 'Dashboard', 'home', ''], ['sets', 'My Sets', 'sets', 'sets'], ['quiz', 'Quiz', 'quiz', 'quiz'], ['games', 'Games', 'games', 'games'], ['review', 'Review', 'review', 'review'], ['results', 'Results', 'results', 'results'], ['settings', 'Settings', 'gear', 'settings']];
+// Sidebar groups (Daylight's): the main pages, then Practice, then your classes, then Settings above the profile.
+const NAV = [['dashboard', 'Dashboard', 'home', ''], ['sets', 'My Sets', 'sets', 'sets'], ['results', 'Results', 'results', 'results']];
+const NAV_PRACTICE = [['quiz', 'Quiz', 'quiz', 'quiz'], ['games', 'Games', 'games', 'games'], ['review', 'Review', 'review', 'review']];
 const NAV_OF = { set: 'sets', edit: 'sets', create: 'sets', play: 'quiz', game: 'games', cards: 'review', result: 'results' };
 function renderSide() {
   const rail = railOn(); document.documentElement.classList.toggle('side-rail', rail);
-  const cur = NAV_OF[R.route.name] || R.route.name;
-  const nav = ([key, label, icon, path]) => { const sel = cur === key; const badge = key === 'review' && S.due ? `<span class="count due">${S.due > 99 ? '99+' : S.due}</span>` : ''; return `<button class="nav side-row ${sel ? 'sel' : ''}" data-go="${path}" title="${label}" ${sel ? 'aria-current="page"' : ''}>${ic(icon)}<span class="lbl">${label}</span>${badge}</button>`; };
-  const u = S.usage, used = u ? u.bytes : 0, quota = u ? u.quota : 15 * R.GB, pc = used > 0 ? Math.min(100, Math.max(1.5, used / quota * 100)).toFixed(1) : 0;
+  const setOpen = R.settingsOpen && R.settingsOpen();
+  const cur = setOpen ? 'settings' : NAV_OF[R.route.name] || R.route.name;
+  const nav = ([key, label, icon, path]) => { const sel = cur === key; const badge = key === 'review' && S.due ? `<span class="count due" aria-label="${S.due} due">${S.due > 99 ? '99+' : S.due}</span>` : ''; return `<button class="nav side-row ${sel ? 'sel' : ''}" data-go="${path}" title="${label}" ${sel ? 'aria-current="page"' : ''}>${ic(icon)}<span class="lbl">${label}</span>${badge}</button>`; };
+  // Classes: every class that has a set, with how many, like Daylight's calendar list. Opens My Sets filtered to it.
+  const counts = {}; S.sets.forEach((x) => { if (x.class_name) counts[x.class_name] = (counts[x.class_name] || 0) + 1; });
+  const classes = Object.keys(counts).sort((x, y) => x.localeCompare(y));
+  const selCls = R.route.name === 'sets' && R.LIST && R.LIST.cls !== 'all' ? R.LIST.cls : null;
   $('#side').innerHTML = `
     <div class="side-top">
       <div class="brand-row">
         <button class="brand-home" data-go="" aria-label="Recall: Dashboard" title="Dashboard"><span class="logo-tile" aria-hidden="true"><img class="mk-d" src="assets/recall-mark-dark-128.png" alt=""><img class="mk-l" src="assets/recall-mark-light-128.png" alt=""></span><span class="brand-text"><span class="brand-name">Recall</span><span class="brand-sub">Study and practice</span></span></button>
         <button class="icon-btn side-collapse" data-act="rail" data-v="1" aria-label="Collapse sidebar" title="Collapse sidebar">${ic('collapse', 'sm')}</button>
       </div>
-      <button class="create-pill" data-act="new-menu" aria-haspopup="menu" aria-label="New" title="New">${ic('plus')}<span class="create-label">New</span><span class="create-chev" aria-hidden="true">${ic('chevD', 'xs')}</span></button>
+      <button class="create-pill${R.route.name === 'create' ? ' on' : ''}" data-act="new-menu" aria-haspopup="menu" aria-label="New" title="New">${ic('plus')}<span class="create-label">New</span><span class="create-chev" aria-hidden="true">${ic('chevD', 'xs')}</span></button>
     </div>
-    <nav class="side-scroll" aria-label="Sections">${NAV.map(nav).join('')}</nav>
+    <nav class="side-scroll" aria-label="Sections">
+      ${NAV.map(nav).join('')}
+      <div class="side-sec"><div class="side-sec-h">Practice</div>${NAV_PRACTICE.map(nav).join('')}</div>
+      ${classes.length ? `<div class="side-sec"><div class="side-sec-h">Classes</div>${classes.map((k) => `<button class="side-row cls-row ${selCls === k ? 'sel' : ''}" data-act="class" data-cls="${esc(k)}" title="${esc(k)}"><span class="cls-dot" style="--c:${R.classColor(k)}"></span><span class="lbl">${esc(k)}</span><span class="count">${counts[k]}</span></button>`).join('')}</div>` : ''}
+    </nav>
     <div class="side-bottom">
-      ${u ? `<div class="side-label" id="side-storage-h">Storage</div>
-      <button class="side-storage" aria-describedby="side-storage-h" data-act="storage" aria-label="Storage: ${R.fmtSize(used)} of ${R.fmtSize(quota)} used in Shelf" title="Storage in Shelf (study PDFs and results live there)">
-        <span class="st-text">${R.fmtSize(used)} of ${R.fmtSize(quota)} used</span>
-        <span class="meter" aria-hidden="true"><i style="width:${pc}%"></i></span>
-      </button>` : ''}
+      ${nav(['settings', 'Settings', 'gear', 'settings']).replace('data-go="settings"', 'data-act="settings"')}
       <button class="nav side-row side-expand" data-act="rail" data-v="0" aria-label="Expand sidebar" title="Expand sidebar">${ic('expand')}<span class="lbl">Expand sidebar</span></button>
       <div class="profile-wrap">
         <button class="profile-row" data-act="profile" aria-haspopup="menu" aria-label="Account: ${esc(S.me.name)}" title="Account">${R.meAv('s38')}<span class="who"><b>${esc(S.me.name)}</b><span>${esc(S.me.email || '')}</span></span><span class="dots" aria-hidden="true">${ic('dotsV', 'sm')}</span></button>
@@ -109,8 +144,10 @@ R.renderSide = renderSide;
 const ACT = {
   side: () => document.body.classList.toggle('side-open'),
   rail: (b) => setRail(b.dataset.v === '1'),
-  storage: () => window.open('https://drive.joeynatale.com/', '_blank', 'noopener'),
-  profile: (b) => openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true }, { label: 'Settings', icon: 'gear', run: () => go('settings') }, { label: 'Log out', icon: 'signout', danger: true, run: signOut }], { beside: true }),
+  settings: (b) => { document.body.classList.remove('side-open'); R.openSettings((b && b.dataset.sec) || 'general'); },
+  class: (b) => { document.body.classList.remove('side-open'); if (R.LIST) { R.LIST.cls = b.dataset.cls; R.LIST.q = ''; } if (R.route.name === 'sets') R.rerender(); else go('sets'); },
+  search: () => { const i = $('#tb-q'); if (i) i.focus(); },
+  profile: (b) => openMenu(b, [{ who: { name: S.me.name, email: S.me.email } }, { sep: true }, { label: 'Settings', icon: 'gear', run: () => R.openSettings() }, { label: 'Log out', icon: 'signout', danger: true, run: signOut }], { beside: true }),
   'new-menu': (b) => openMenu(b, [
     { head: 'New study set' },
     { label: 'From a Shelf folder', icon: 'drive', run: () => go('create?source=shelf') },
