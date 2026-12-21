@@ -9,3 +9,10 @@ Practice only. Recall never does graded work or submits anything to school syste
 - `supabase/migrations/` — every Recall object is named `recall_*`. RLS on every table: a user only sees their own rows.
   OAuth (MCP) tokens can't touch the tables directly; they go through `recall_mcp_tool()`, which re-checks the grant.
 - `supabase/functions/recall-mcp/` — MCP server (create set, list sets, get set, get results, get weak spots, delete assistant-made set).
+
+## Hosting
+
+GitHub Pages serves the `main` branch root as is: https://joeynatale28-source.github.io/recall/ (the app also works at a domain root).
+There is no build step. `config.js` holds only the public Supabase URL and publishable browser key; Row Level Security
+protects the data. Never put a secret or service key in the repository. Run `node release.mjs` before a release to bump
+the cache-busting stamp in `index.html`. `404.html` hands deep links back to the app.
