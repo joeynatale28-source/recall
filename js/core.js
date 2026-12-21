@@ -435,6 +435,36 @@ function weekActivity() {
 const sharedName = () => String((S.meta && (S.meta.full_name || S.meta.name)) || '').trim();
 const sharedAvatar = () => { const u = S.meta && S.meta.avatar_url; return typeof u === 'string' && /^https:\/\//.test(u) && S.me.id && u.includes('/' + S.me.id + '/') ? u : null; };
 function applyProfile() { S.me.name = sharedName() || (S.me.email || '').split('@')[0] || 'You'; S.me.avatarUrl = sharedAvatar(); }
+// ---------- One profile for Daylight, Shelf and Recall ----------
+// public.account_profiles (id, email, full_name, avatar_url) is the shared record: an edit in any app lands there (a trigger copies the
+// account's auth metadata into it) and every app reads it back. Recall loads it, listens for changes over Realtime, and looks again
+// whenever the tab comes back into focus or every 30 s while visible (in case a socket dropped).
+let profChan = null, profPoll = 0, profUid = null, profListening = false;
+const ownsAvatar = (u) => typeof u === 'string' && /^https:\/\//.test(u) && !!S.me.id && u.includes('/avatars/' + S.me.id + '/');
+function applyAccountProfile(p) {
+  if (!p || !S.me.id || p.id !== S.me.id) return false;
+  const name = String(p.full_name || '').trim(), av = ownsAvatar(p.avatar_url) ? p.avatar_url : null;
+  let changed = false;
+  if (name && name !== S.me.name) { S.me.name = name; changed = true; }
+  if ((av || null) !== (S.me.avatarUrl || null)) { S.me.avatarUrl = av; changed = true; }
+  if (p.email && p.email !== S.me.email) { S.me.email = p.email; changed = true; }
+  if (changed) { S.meta = { ...S.meta, full_name: S.me.name, avatar_url: av }; R.renderSide && R.renderSide(); R.rerender && R.rerender(); }
+  return changed;
+}
+async function fetchAccountProfile() {
+  const r = await sb.from('account_profiles').select('id,email,full_name,avatar_url').eq('id', S.me.id).maybeSingle();
+  return r && !r.error ? r.data : null;
+}
+function stopProfileSync() { clearInterval(profPoll); profPoll = 0; profUid = null; if (profChan) { try { sb.removeChannel(profChan); } catch (e) {} profChan = null; } }
+function startProfileSync() {
+  const uid = S.me.id; if (!uid || (profUid === uid && profChan)) return;
+  stopProfileSync(); profUid = uid;
+  const refetch = () => { if (S.me.id !== uid) return; fetchAccountProfile().then(applyAccountProfile, () => {}); };
+  try { profChan = sb.channel('account-profile-' + uid).on('postgres_changes', { event: '*', schema: 'public', table: 'account_profiles', filter: 'id=eq.' + uid }, (m) => applyAccountProfile(m && m.new)).subscribe(); } catch (e) { profChan = null; }
+  profPoll = setInterval(() => { if (!document.hidden) refetch(); }, 30000);
+  if (!profListening) { profListening = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && profUid) refetch(); }); window.addEventListener('focus', () => { if (profUid) refetch(); }); }
+  refetch();
+}
 async function avatarPng(file) {
   let src;
   try { src = await createImageBitmap(file); }
@@ -484,6 +514,6 @@ Object.assign(R, {
   openMenu, closeMenu, dropMenus, layers, openDialog, confirmDialog, tog, seg, emptyHtml, meAv, beep,
   norm, numVal, localGrade, grade, gradeTyped, answerText, qAnswers, sm2, schedule,
   loadAll, refreshDue, loadTests, saveSettingsRow, setById, loadQuestions, streak, weekActivity, endOfToday,
-  sharedName, sharedAvatar, applyProfile, setAvatar, removeAvatar, pickFile,
+  sharedName, sharedAvatar, applyProfile, applyAccountProfile, startProfileSync, stopProfileSync, setAvatar, removeAvatar, pickFile,
 });
 })();

@@ -437,6 +437,7 @@ function showBoot() {
   document.body.appendChild(b);
 }
 function clearData() {
+  R.stopProfileSync && R.stopProfileSync();
   Object.assign(S, { me: { id: null, email: '', name: '', avatarUrl: null }, meta: {}, sets: [], qcount: {}, attempts: [], results: [], weak: [], due: 0, dueList: [], tests: [], sessions: [], usage: null, loaded: false });
   $('#side').innerHTML = ''; $('#content').innerHTML = '';
 }
@@ -459,6 +460,7 @@ async function enterApp(user) {
   // Pictures that every page shows are decoded before the first paint, so nothing pops in afterwards
   await Promise.race([Promise.all([S.me.avatarUrl, 'assets/recall-mark-dark-128.png', 'assets/recall-mark-light-128.png'].filter(Boolean).map((src) => new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = src; }))), R.sleep(1500)]);
   route();
+  if (R.startProfileSync) R.startProfileSync();
   if (!recovering()) hideAuth(); hideBoot();
   const asked = await maybeConsent();
   if (!asked) setTimeout(maybeAskConnected, 1200);
