@@ -431,10 +431,45 @@ function weekActivity() {
   return out;
 }
 
-// ---------- Profile (shared account: user_metadata.full_name / avatar_url, the same fields Daylight and Shelf use) ----------
+// ---------- Profile: one for Recall, Daylight and Shelf ----------
+// Name, photo and email live in public.account_profiles on main (one row per account). Recall reads it, saves through
+// account_profile_save(), and listens to it over Realtime, so a change in any of the three apps shows here at once.
+// If that table isn't there (an older database), the account's user_metadata (full_name / avatar_url) is used as before.
 const sharedName = () => String((S.meta && (S.meta.full_name || S.meta.name)) || '').trim();
 const sharedAvatar = () => { const u = S.meta && S.meta.avatar_url; return typeof u === 'string' && /^https:\/\//.test(u) && S.me.id && u.includes('/' + S.me.id + '/') ? u : null; };
 function applyProfile() { S.me.name = sharedName() || (S.me.email || '').split('@')[0] || 'You'; S.me.avatarUrl = sharedAvatar(); }
+let PROF_CH = null;
+function applyAccountProfile(p) {
+  if (!p || !S.me.id || p.id !== S.me.id) return;
+  const before = JSON.stringify([S.me.name, S.me.avatarUrl, S.me.email]);
+  S.meta = { ...S.meta, full_name: p.full_name || S.meta.full_name || '', name: p.full_name || S.meta.name || '', avatar_url: p.avatar_url || null };
+  if (p.email) S.me.email = p.email;
+  const old = S.me.name; applyProfile();
+  if (JSON.stringify([S.me.name, S.me.avatarUrl, S.me.email]) === before) return;
+  document.dispatchEvent(new CustomEvent('recall:profile', { detail: { previousName: old } }));
+  if (S.loaded) { R.renderSide && R.renderSide(); R.rerender && R.rerender(); }
+}
+async function loadAccountProfile() {
+  if (!S.me.id) return;
+  try { const r = await sb.from('account_profiles').select('id,email,full_name,avatar_url').eq('id', S.me.id).maybeSingle(); if (!r.error && r.data) applyAccountProfile(r.data); } catch (e) {}
+}
+function watchAccountProfile() {
+  unwatchAccountProfile(); if (!S.me.id) return;
+  PROF_CH = sb.channel('account-profile-' + S.me.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'account_profiles', filter: 'id=eq.' + S.me.id }, (m) => applyAccountProfile(m && m.new))
+    .subscribe((st) => { if (st === 'SUBSCRIBED') loadAccountProfile(); });
+}
+function unwatchAccountProfile() { if (PROF_CH) { try { sb.removeChannel(PROF_CH); } catch (e) {} PROF_CH = null; } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAccountProfile(); });
+// Save the name and/or photo for all three apps. f = { name } | { avatar } | { clearAvatar: true }
+async function saveAccountProfile(f) {
+  const r = await sb.rpc('account_profile_save', { p_full_name: f.name != null ? f.name : null, p_avatar_url: f.avatar || null, p_clear_avatar: !!f.clearAvatar });
+  if (!r.error) { applyAccountProfile(r.data); applyProfile(); return; }
+  if (!(r.error.code === 'PGRST202' || /account_profile_save/.test(r.error.message || ''))) throw r.error;
+  const data = {}; if (f.name != null) data.full_name = f.name; if (f.avatar) data.avatar_url = f.avatar; if (f.clearAvatar) data.avatar_url = null;
+  const u = await sb.auth.updateUser({ data }); if (u.error) throw u.error;
+  S.meta = (u.data && u.data.user && u.data.user.user_metadata) || { ...S.meta, ...data }; applyProfile();
+}
 async function avatarPng(file) {
   let src;
   try { src = await createImageBitmap(file); }
@@ -452,16 +487,14 @@ async function setAvatar(file) {
   try {
     const { error } = await store.upload(path, blob, { upsert: true, contentType: 'image/png', cacheControl: '3600' }); if (error) throw error;
     const pub = store.getPublicUrl(path).data.publicUrl, url = pub + (pub.indexOf('?') === -1 ? '?' : '&') + 'v=' + Date.now();
-    const r = await sb.auth.updateUser({ data: { avatar_url: url } }); if (r.error) throw r.error;
-    S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, avatar_url: url };
-    applyProfile(); R.renderSide && R.renderSide(); R.rerender && R.rerender();
+    await saveAccountProfile({ avatar: url });
+    R.renderSide && R.renderSide(); R.rerender && R.rerender();
     toast('Profile photo updated in Recall, Daylight and Shelf');
   } catch (e) { fail(e, 'Couldn’t update your photo'); }
 }
 async function removeAvatar() {
   try {
-    const r = await sb.auth.updateUser({ data: { avatar_url: null } }); if (r.error) throw r.error;
-    S.meta = (r.data && r.data.user && r.data.user.user_metadata) || { ...S.meta, avatar_url: null };
+    await saveAccountProfile({ clearAvatar: true });
     sb.storage.from('avatars').remove([`${S.me.id}/avatar.png`]).catch(() => {});
     applyProfile(); R.renderSide && R.renderSide(); R.rerender && R.rerender();
     toast('Profile photo removed');
@@ -485,5 +518,6 @@ Object.assign(R, {
   norm, numVal, localGrade, grade, gradeTyped, answerText, qAnswers, sm2, schedule,
   loadAll, refreshDue, loadTests, saveSettingsRow, setById, loadQuestions, streak, weekActivity, endOfToday,
   sharedName, sharedAvatar, applyProfile, setAvatar, removeAvatar, pickFile,
+  applyAccountProfile, loadAccountProfile, watchAccountProfile, unwatchAccountProfile, saveAccountProfile,
 });
 })();

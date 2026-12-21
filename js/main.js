@@ -437,6 +437,7 @@ function showBoot() {
   document.body.appendChild(b);
 }
 function clearData() {
+  R.unwatchAccountProfile();
   Object.assign(S, { me: { id: null, email: '', name: '', avatarUrl: null }, meta: {}, sets: [], qcount: {}, attempts: [], results: [], weak: [], due: 0, dueList: [], tests: [], sessions: [], usage: null, loaded: false });
   $('#side').innerHTML = ''; $('#content').innerHTML = '';
 }
@@ -446,6 +447,7 @@ async function enterApp(user) {
   if (S.me.id === user.id) { S.meta = user.user_metadata || {}; R.applyProfile(); if (S.loaded) renderSide(); if (!recovering()) hideAuth(); return; }
   clearData();
   S.me = { id: user.id, email: user.email || '', name: '' }; S.meta = user.user_metadata || {}; R.applyProfile();
+  R.watchAccountProfile();
   if (!recovering()) { showBoot(); hideAuth(true); }
   const after = sessionStorage.getItem('recall.after'); if (after != null) { sessionStorage.removeItem('recall.after'); }
   if (location.search && !/[?&](source|set|test|event|session|class|topic)=/.test(location.search)) history.replaceState(null, '', location.pathname);
